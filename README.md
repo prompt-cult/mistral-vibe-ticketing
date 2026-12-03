@@ -125,13 +125,24 @@ Validation failures return `{code, message, corrected_call}`. Fill any
 
 ## Ticket data and upgrades
 
-The default database is:
+Inside Vibe, the default database is:
+
+```text
+~/.vibe/plugin-data/ticketing/ticket.db
+```
+
+Vibe injects this per-plugin data directory into both the MCP server and the
+todo hook, so they always use the same store. On the first Vibe open, an
+existing database at the former default location is copied into the plugin data
+directory; the original file is left untouched as a backup.
+
+For direct non-Vibe runs, set `TICKET_DB_HOME` to override the directory. Without
+it, the former location remains the default:
 
 ```text
 ~/.config/mistral-vibe/mistral-vibe-ticketing/ticket.db
 ```
 
-Set `TICKET_DB_HOME` in the environment Vibe inherits to override the directory.
 The database is private to the current user and shared by all of that user's
 sessions and repositories. SQLite write-ahead logging is enabled.
 

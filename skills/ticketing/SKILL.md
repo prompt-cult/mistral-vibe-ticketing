@@ -5,13 +5,14 @@ description: Use for multi-step or long-lived engineering work — create a tick
 
 # Ticketing (Mistral Vibe)
 
-Plugin and skill version: 1.3.1
+Plugin and skill version: 1.3.2
 
 A ticket has an immutable body and an append-only comment stream. Status and
 soft-delete metadata are the only mutable fields. The todo list is ephemeral
-ordering; the database is one SQLite file outside every repository
-(`~/.config/mistral-vibe/mistral-vibe-ticketing/ticket.db`), shared by all
-sessions for the current user.
+ordering; inside Vibe the database is one SQLite file in Vibe's per-plugin data
+directory (`~/.vibe/plugin-data/ticketing/ticket.db`), shared by all sessions for
+the current user. Direct non-Vibe runs use `TICKET_DB_HOME` when set, otherwise
+`~/.config/mistral-vibe/mistral-vibe-ticketing/ticket.db`.
 
 ## How to reach the tools
 

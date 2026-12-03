@@ -9,7 +9,7 @@ import plugin from "../plugin.json" with { type: "json" }
 import { TicketStore, STATUSES, ticketDbPath } from "./ticket-store"
 
 export {
-  TicketStore, STATUSES, ticketDbPath,
+  TicketStore, STATUSES, ticketDbPath, legacyTicketDbPath, migrateLegacyDatabase,
   type TicketRow, type TicketComment, type AddInput, type SetStatusInput, type DeleteInput, type ListFilter,
 } from "./ticket-store"
 

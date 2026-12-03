@@ -22,13 +22,22 @@ manifest, a stdio MCP server, a post-tool hook, and an agent skill.
 
 ## Data model
 
-The store uses one SQLite database per user:
+The store uses one SQLite database per user. Inside Vibe, both the MCP server
+and hooks receive the same `PLUGIN_DATA` directory, so the database lives at:
+
+```text
+~/.vibe/plugin-data/ticketing/ticket.db
+```
+
+On first use, a database at the former default location is copied into
+`PLUGIN_DATA` with SQLite `VACUUM INTO`; the source remains untouched. Direct
+non-Vibe runs honor `TICKET_DB_HOME`, then fall back to:
 
 ```text
 ~/.config/mistral-vibe/mistral-vibe-ticketing/ticket.db
 ```
 
-`TICKET_DB_HOME` overrides the directory. The database contains:
+The database contains:
 
 - `ticket`: immutable identity and body fields plus mutable `status`,
   `last_actor`, `updated_at`, and `deleted_at` fields.
