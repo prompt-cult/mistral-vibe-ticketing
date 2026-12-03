@@ -6,7 +6,7 @@
 import { readdir, stat, readFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
-import { join } from "node:path"
+import { join, sep } from "node:path"
 import { fail, parseEnvelope } from "./ticket"
 
 export { parseEnvelope }
@@ -18,11 +18,20 @@ function ok(payload: unknown): { content: string } {
 const HELP_HINT_SUFFIX = " — recover with one call: ticket_help"
 
 // ─── Vibe home resolution ───────────────────────────────────────────────────
-// The logs root is $VIBE_HOME by default (~/.vibe). TICKET_TEST_VIBE_HOME
-// overrides it for tests so bun:test never touches the real logs tree.
+// The logs root is $VIBE_HOME by default (~/.vibe). Vibe injects PLUGIN_DATA
+// into MCP servers but not VIBE_HOME, so derive the home from PLUGIN_DATA when
+// needed. TICKET_TEST_VIBE_HOME overrides everything for isolated tests.
 
 export function vibeHome(): string {
-  return process.env.TICKET_TEST_VIBE_HOME ?? process.env.VIBE_HOME ?? join(homedir(), ".vibe")
+  const testHome = process.env.TICKET_TEST_VIBE_HOME
+  if (testHome) return testHome
+  if (process.env.VIBE_HOME) return process.env.VIBE_HOME
+  if (process.env.PLUGIN_DATA) {
+    const parts = process.env.PLUGIN_DATA.split(sep)
+    const pluginDataIndex = parts.lastIndexOf("plugin-data")
+    if (pluginDataIndex >= 0) return parts.slice(0, pluginDataIndex).join(sep) || sep
+  }
+  return join(homedir(), ".vibe")
 }
 
 function sessionRoot(): string {
