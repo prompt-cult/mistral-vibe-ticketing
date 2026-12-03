@@ -121,6 +121,7 @@ session id.
 
 Validation failures return `{code, message, corrected_call}`. Fill any
 `<fill: …>` placeholder in `corrected_call` and re-emit it to recover.
+`ticket_help` also reports the installed plugin version.
 
 ## Ticket data and upgrades
 

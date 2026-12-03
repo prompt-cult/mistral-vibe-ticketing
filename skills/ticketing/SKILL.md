@@ -5,6 +5,8 @@ description: Use for multi-step or long-lived engineering work — create a tick
 
 # Ticketing (Mistral Vibe)
 
+Plugin and skill version: 1.3.1
+
 A ticket has an immutable body and an append-only comment stream. Status and
 soft-delete metadata are the only mutable fields. The todo list is ephemeral
 ordering; the database is one SQLite file outside every repository
