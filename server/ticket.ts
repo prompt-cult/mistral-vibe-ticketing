@@ -1,19 +1,18 @@
-// ticket.ts — the tool surface, ported from opencode-ticketing v2.2.1 to a
-// Vibe MCP server. One tool per action, per-tool required schemas, and the
-// {code, message, corrected_call} envelope on every failure path (issue #18).
-// ticket-store.ts ships the store; no opencode imports anywhere.
+// ticket.ts — the ticket tool surface for the Vibe MCP server. One tool per
+// action, per-tool required schemas, and the {code, message, corrected_call}
+// envelope on validation and handler failures.
 //
-// THE CONTRACT: a ticket is an IMMUTABLE record with an APPEND-ONLY comment
-// stream; STATUS is the only field that ever changes. rollout_id IS the
-// session id — one id, no other. Access is by ticket number.
+// The ticket body is immutable and comments are append-only. Status and
+// soft-delete metadata are the only mutable fields. rollout_id is the session
+// id. Access is by ticket number.
 import { TicketStore, STATUSES, ticketDbPath } from "./ticket-store"
 
 export {
   TicketStore, STATUSES, ticketDbPath,
-  type TicketRow, type TicketComment, type AddInput, type SetStatusInput, type ListFilter,
+  type TicketRow, type TicketComment, type AddInput, type SetStatusInput, type DeleteInput, type ListFilter,
 } from "./ticket-store"
 
-const STATUS_ENUM = ["pending", "in_progress", "completed", "cancelled", "superseded"]
+const STATUS_ENUM = [...STATUSES]
 
 let _store: TicketStore | null = null
 export function getStore(): TicketStore {
@@ -21,7 +20,7 @@ export function getStore(): TicketStore {
   return _store
 }
 
-// ─── Structured error envelope (issue #18) ────────────────────────────────
+// ─── Structured error envelope ──────────────────────────────────────────────
 // Every failure returns {code, message, corrected_call}. corrected_call is
 // the COMPLETE args object: received values kept, missing ones filled — the
 // REAL owner session id where the ticket is known, a "<fill: …>" placeholder
@@ -37,6 +36,18 @@ function ok(payload: unknown): { content: string } {
   return { content: JSON.stringify(payload, null, 2) }
 }
 
+function objectArgs(args: any): Record<string, any> {
+  return args !== null && typeof args === "object" && !Array.isArray(args) ? args : {}
+}
+
+function isUint32(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 4294967295
+}
+
+function nonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0
+}
+
 // Parsed envelope or null — for tests and callers that want the structure.
 export function parseEnvelope(content: string): { code: string; message: string; corrected_call: Record<string, unknown> } | null {
   try {
@@ -48,7 +59,7 @@ export function parseEnvelope(content: string): { code: string; message: string;
   }
 }
 
-// ─── RFC 8927 legal parameter sets (issue #18) ────────────────────────────
+// ─── RFC 8927 legal parameter sets ─────────────────────────────────────────
 // The authoritative definition of each tool's legal parameters is a JSON
 // Type Definition schema (RFC 8927). JTD rejects additional members by
 // default, so the legal set IS the schema: anything not declared here is
@@ -232,16 +243,16 @@ export function jtdValidateNone(instance: any) {
   return e
 }
 
-// jtdFail maps a JTD error onto the stable envelope codes (issue #18):
-// missing required param → E_<TOOL>_MISSING_<PARAM>; wrong type or illegal
-// enum value → E_<TOOL>_BAD_<PARAM>; unknown key → E_<TOOL>_EXTRA_PROPERTY.
+// jtdFail maps a JTD error onto the stable envelope codes: missing required
+// param → E_<TOOL>_MISSING_<PARAM>; wrong type or illegal enum value →
+// E_<TOOL>_BAD_<PARAM>; unknown key → E_<TOOL>_EXTRA_PROPERTY.
 function jtdFail(tool: string, errors: any[], corrected: Record<string, unknown>): { content: string } {
   const first = errors[0]
   const lower = tool.toLowerCase()
   const missing = /^\/properties\/(\w+)$/.exec(first.schemaPath || "")
   if (missing)
     return fail(`E_${tool}_MISSING_${missing[1].toUpperCase()}`, `ticket_${lower} requires '${missing[1]}'`, corrected)
-  const bad = /^\/properties\/(\w+)\/(type|enum)$/.exec(first.schemaPath || "")
+  const bad = /^\/(?:properties|optionalProperties)\/(\w+)\/(type|enum)$/.exec(first.schemaPath || "")
   if (bad) {
     const what =
       bad[2] === "enum"
@@ -259,7 +270,7 @@ function jtdFail(tool: string, errors: any[], corrected: Record<string, unknown>
   return fail(`E_${tool}_NOT_AN_OBJECT`, `ticket_${lower} takes an object with exactly its declared params`, corrected)
 }
 
-// ─── Per-tool schemas: misuse is unrepresentable (issue #18) ───────────────
+// ─── Per-tool schemas ──────────────────────────────────────────────────────
 // Each tool declares its own required params and additionalProperties:false,
 // so junk keys and missing params are schema violations at the harness layer,
 // visible in the tool definition before any call is emitted.
@@ -268,7 +279,7 @@ export const ADD_INPUT = {
   type: "object",
   additionalProperties: false,
   properties: {
-    rollout_id: { type: "string", description: "YOUR session id (on Vibe, a hand-picked per-session rollout id, e.g. vibe-<date>-<topic>)" },
+    rollout_id: { type: "string", description: "YOUR session id; discover it with the session-id probe when available" },
     todo: { type: "string", description: "one-line summary" },
     md_content: { type: "string", description: "the spec, written ONCE at creation — the immutable body" },
   },
@@ -341,29 +352,29 @@ md_content = the spec, written ONCE here (the immutable body). Returns the
 permanent ticket number N — use it as the todo item number ("N: …").`
 
 export const GET_DESC = `Read one ticket: the row (id, created, updated, todo, status, owner session
-id, last_actor, md_content) plus its comments, oldest first. Reads are by
-ticket number — no session id needed.`
+id, last_actor, md_content, deleted_at) plus its comments, oldest first. Reads
+are by ticket number — no session id needed.`
 
-export const LIST_DESC = `List tickets. rollout_id = the session id to query (required — an agent
-must know which session it is querying); status filters; all=true lists
-every session's tickets instead.`
+export const LIST_DESC = `List tickets. rollout_id = the session id to query; status filters;
+all=true lists every session's tickets instead. Soft-deleted rows are hidden
+unless include_deleted=true.`
 
 export const COMMENT_DESC = `Append ONE comment to a ticket: a short go/no-go note — done / not done /
 blocked — 1000 chars max. Long reports NEVER go on the ticket (final response
 or a gist). Any session may append; the author is your session, stamped
 automatically. No session id needed — access is by ticket number.`
 
-export const STATUS_DESC = `The ONLY mutation: set a ticket's status
+export const STATUS_DESC = `Set a ticket's status
 (pending|in_progress|completed|cancelled|superseded). rollout_id = the
 ticket's OWNING session id. Closing the todo item "N: …" does this
-automatically; this tool covers the rest. To supersede: set the status and
-name the replacement ticket in a comment.`
+automatically when the session id matches; this tool covers the rest. To
+supersede: set the status and name the replacement ticket in a comment.`
 
 export const DELETE_DESC = `Soft-delete a ticket: sets deleted_at (owner-gated, like
-ticket_status). The row and its comments are never removed — append a
-ticket_comment with the reason (who/why) before or after. Soft-deleted rows
-are excluded from ticket_list by default; pass include_deleted=true to
-audit/recover. There is no hard delete.`
+ticket_status). The row and its comments are never removed. Pass content to
+append a reason comment atomically with the delete. Soft-deleted rows are
+excluded from ticket_list by default; pass include_deleted=true to audit.
+There is no hard delete.`
 
 export const RULES_DESC = `The delegatee banner: who you are (DELEGATEE), the immutability law, your
 only writes, and the standing subagent rules. A launched subagent's second
@@ -378,9 +389,10 @@ envelope. The recovery for a lost agent.`
 export function helpText(): string {
   return `ticket — the whole contract (one call to recover it)
 
-A ticket is an IMMUTABLE record with an APPEND-ONLY comment stream; STATUS is
-the only field that ever changes. One tool per action — there is no action
-string to spell wrongly; each tool's schema declares its required params:
+A ticket has an IMMUTABLE body and an APPEND-ONLY comment stream. Status and
+soft-delete metadata are the only mutable fields. One tool per action — there
+is no action string to spell wrongly; each tool's schema declares its required
+params:
 
 - ticket_add rollout_id=<your session id> todo="one-line summary"
   [md_content=spec] -> creates the ticket; returns the permanent ticket
@@ -390,15 +402,14 @@ string to spell wrongly; each tool's schema declares its required params:
   tickets; all=true -> every session's. Soft-deleted rows are hidden by
   default; pass include_deleted=true to audit/recover. The session id is
   required — an agent must know which session it is querying.
-- ticket_comment id=N content="..." -> the ONLY write after creation: a
-  SHORT go/no-go note — done / not done / blocked — 1000 chars max. Long
-  reports NEVER go on the ticket: detail lives in your final response (or a
-  gist). Any session may append (the author is your session, stamped
-  automatically).
+- ticket_comment id=N content="..." -> append a SHORT go/no-go note — done /
+  not done / blocked — 1000 chars max. Long reports NEVER go on the ticket:
+  detail lives in your final response (or a gist). Any session may append (the
+  author is your session, stamped automatically).
 - ticket_status id=N rollout_id=<OWNER session id> status=<pending|
-  in_progress|completed|cancelled|superseded> -> the ONLY mutation.
-  Owner-gated. The todo mirror sets ticket N's status automatically whenever
-  the todo item "N: …" changes.
+  in_progress|completed|cancelled|superseded> -> change status. Owner-gated.
+  The todo mirror sets ticket N's status automatically whenever the todo item
+  "N: …" changes and the session id matches.
 - ticket_delete id=N rollout_id=<OWNER session id> [content=reason] ->
   soft-delete: sets deleted_at; the row and its comments are never removed.
   Owner-gated. Soft-deleted rows are hidden from ticket_list by default;
@@ -407,11 +418,13 @@ string to spell wrongly; each tool's schema declares its required params:
   ticket_get).
 - ticket_help -> this text.
 
-The session id: rollout_id IS the session id — one id, no other. On Vibe
-it is a hand-picked per-session rollout id (e.g. vibe-<date>-<topic>),
-not a "ses_…" id.
+The session id: rollout_id IS the session id — one id, no other. Vibe passes
+its session id to hooks but not automatically to the MCP server. Use
+session_id_write_marker followed by session_id_find_marker to discover it. A
+hand-picked id such as vibe-<date>-<topic> works for explicit calls, but the
+todo mirror only updates tickets when it exactly matches the hook-reported id.
 - You MUST know your own session id. ticket_add and ticket_list take YOUR
-  session id by default; ticket_status takes the ticket owner's.
+  session id; ticket_status and ticket_delete take the ticket owner's.
 - When delegating, NAME the session id the delegatee must use — it uses
   THAT id on ticket_status and ticket_list.
 - To find tickets by another session (to adopt):
@@ -484,19 +497,19 @@ Subagent (delegee) rules — obey all of them:
 // cover every other path — and keep the contract greppable.
 
 export async function executeAdd(args: any, context: any): Promise<{ content: string }> {
-  const s = getStore()
+  const input = objectArgs(args)
   const corrected: Record<string, unknown> = {
-    rollout_id: args.rollout_id ?? "<fill: your session id>",
-    todo: args.todo ?? "<fill: one-line summary>",
+    rollout_id: nonEmptyString(input.rollout_id) ? input.rollout_id : "<fill: your session id>",
+    todo: nonEmptyString(input.todo) ? input.todo : "<fill: one-line summary>",
   }
-  if (args.md_content !== undefined) corrected.md_content = args.md_content
-  const jtd = jtdValidateAdd(args)
+  if (typeof input.md_content === "string") corrected.md_content = input.md_content
+  const jtd = jtdValidateAdd(input)
   if (jtd.length) return jtdFail("ADD", jtd, corrected)
   // JTD passes; empty strings are still missing semantically.
-  if (!args.todo) return fail("E_ADD_MISSING_TODO", "ticket_add requires 'todo' (the one-line summary)", corrected)
-  if (!args.rollout_id) return fail("E_ADD_MISSING_ROLLOUT_ID", "ticket_add requires 'rollout_id' (your session id)", corrected)
+  if (!input.todo) return fail("E_ADD_MISSING_TODO", "ticket_add requires 'todo' (the one-line summary)", corrected)
+  if (!input.rollout_id) return fail("E_ADD_MISSING_ROLLOUT_ID", "ticket_add requires 'rollout_id' (your session id)", corrected)
   try {
-    const row = s.add({ todo: args.todo, rollout_id: args.rollout_id, md_content: args.md_content ?? null })
+    const row = getStore().add({ todo: input.todo, rollout_id: input.rollout_id, md_content: input.md_content ?? null })
     return ok({ rollout_id: row.rollout_id, id: row.id, ticket: row })
   } catch (e) {
     return fail("E_ADD_FAILED", (e as Error).message, corrected)
@@ -504,13 +517,14 @@ export async function executeAdd(args: any, context: any): Promise<{ content: st
 }
 
 export async function executeGet(args: any, context: any): Promise<{ content: string }> {
-  const s = getStore()
-  const corrected = { id: args.id ?? "<fill: ticket number>" }
-  const jtd = jtdValidateGet(args)
+  const input = objectArgs(args)
+  const corrected = { id: isUint32(input.id) ? input.id : "<fill: ticket number>" }
+  const jtd = jtdValidateGet(input)
   if (jtd.length) return jtdFail("GET", jtd, corrected)
-  const row = s.get(args.id)
-  if (!row) return fail("E_NO_TICKET", `no ticket with number ${args.id}`, corrected)
-  const comments = s.getComments(args.id)
+  const s = getStore()
+  const row = s.get(input.id)
+  if (!row) return fail("E_NO_TICKET", `no ticket with number ${input.id}`, corrected)
+  const comments = s.getComments(input.id)
   const rendered = comments.length
     ? `${JSON.stringify(row, null, 2)}\n\n--- comments (chronological) ---\n${comments
         .map((c) => `[${c.created_at}] ${c.content}`)
@@ -520,40 +534,47 @@ export async function executeGet(args: any, context: any): Promise<{ content: st
 }
 
 export async function executeList(args: any, context: any): Promise<{ content: string }> {
-  const s = getStore()
-  const corrected = { rollout_id: args.rollout_id ?? "<fill: the session id to query>", all: true }
-  const jtd = jtdValidateList(args)
+  const input = objectArgs(args)
+  const corrected: Record<string, unknown> = nonEmptyString(input.rollout_id)
+    ? { rollout_id: input.rollout_id }
+    : { all: true }
+  if (typeof input.status === "string" && STATUS_ENUM.includes(input.status)) corrected.status = input.status
+  if (typeof input.include_deleted === "boolean") corrected.include_deleted = input.include_deleted
+  const jtd = jtdValidateList(input)
   if (jtd.length) return jtdFail("LIST", jtd, corrected)
-  if (!args.rollout_id && !args.all)
+  if (input.all !== undefined && input.rollout_id !== undefined)
+    return fail("E_LIST_BAD_SCOPE", "ticket_list takes either rollout_id or all=true, not both", corrected)
+  if (!nonEmptyString(input.rollout_id) && input.all !== true)
     return fail(
       "E_LIST_MISSING_ROLLOUT_ID",
       "ticket_list requires 'rollout_id' (the session id to query) — or all=true for every session's tickets",
       corrected,
     )
   try {
-    return ok(s.list({ status: args.status, rollout_id: args.rollout_id, all: args.all, include_deleted: args.include_deleted }))
+    const s = getStore()
+    return ok(s.list({ status: input.status, rollout_id: input.rollout_id, all: input.all, include_deleted: input.include_deleted }))
   } catch (e) {
-    return fail("E_LIST_FAILED", (e as Error).message, { rollout_id: args.rollout_id ?? "<session id>", all: args.all })
+    return fail("E_LIST_FAILED", (e as Error).message, corrected)
   }
 }
 
 export async function executeComment(args: any, context: any): Promise<{ content: string }> {
-  const s = getStore()
+  const input = objectArgs(args)
   const corrected = {
-    id: args.id ?? "<fill: ticket number>",
-    content: args.content ?? "<fill: done / not done / blocked>",
+    id: isUint32(input.id) ? input.id : "<fill: ticket number>",
+    content: nonEmptyString(input.content) && input.content.length <= 1000 ? input.content : "<fill: short note>",
   }
-  const jtd = jtdValidateComment(args)
+  const jtd = jtdValidateComment(input)
   if (jtd.length) return jtdFail("COMMENT", jtd, corrected)
-  if (!args.content) return fail("E_COMMENT_MISSING_CONTENT", "ticket_comment requires 'content' — a short go/no-go note", corrected)
-  if (String(args.content).length > 1000)
+  if (!input.content) return fail("E_COMMENT_MISSING_CONTENT", "ticket_comment requires 'content' — a short go/no-go note", corrected)
+  if (input.content.length > 1000)
     return fail(
       "E_COMMENT_TOO_LONG",
       "a comment is a short go/no-go note — done / not done / blocked (1000 chars max). Long reports never go on the ticket: put the detail in your final response (or a gist)",
-      { id: args.id, content: "<fill: short note>" },
+      corrected,
     )
   try {
-    const c = s.appendComment(args.id, args.content, context?.sessionID ?? null)
+    const c = getStore().appendComment(input.id, input.content, context?.sessionID ?? null)
     return ok(c)
   } catch (e) {
     return fail("E_NO_TICKET", (e as Error).message.replace("appendComment: ", "ticket_comment: "), corrected)
@@ -561,33 +582,34 @@ export async function executeComment(args: any, context: any): Promise<{ content
 }
 
 export async function executeStatus(args: any, context: any): Promise<{ content: string }> {
-  const s = getStore()
+  const input = objectArgs(args)
   const callerSession = context?.sessionID
-  const jtd = jtdValidateStatus(args)
+  const s = getStore()
+  const jtd = jtdValidateStatus(input)
   if (jtd.length) {
     // corrected_call self-heals: when the ticket is known, the REAL owner
     // session id is filled in, and the status is a LEGAL value — so a
-    // verbatim re-emit succeeds (issue #18 acceptance).
-    const row = typeof args?.id === "number" ? s.get(args.id) : undefined
-    const statusLegal = typeof args?.status === "string" && STATUS_ENUM.includes(args.status)
+    // verbatim re-emit succeeds after filling any placeholder.
+    const row = isUint32(input.id) ? s.get(input.id) : undefined
+    const statusLegal = typeof input.status === "string" && STATUS_ENUM.includes(input.status)
     const corrected = row
-      ? { id: row.id, rollout_id: row.rollout_id, status: statusLegal ? args.status : "pending" }
+      ? { id: row.id, rollout_id: row.rollout_id, status: statusLegal ? input.status : "pending" }
       : {
-          id: args?.id ?? "<fill: ticket number>",
-          rollout_id: args?.rollout_id ?? "<the ticket's owner session id>",
-          status: statusLegal ? args.status : "pending",
+          id: isUint32(input.id) ? input.id : "<fill: ticket number>",
+          rollout_id: nonEmptyString(input.rollout_id) ? input.rollout_id : "<the ticket's owner session id>",
+          status: statusLegal ? input.status : "pending",
         }
     return jtdFail("STATUS", jtd, corrected)
   }
-  const row = s.get(args.id)
-  if (!row) return fail("E_NO_TICKET", `no ticket with number ${args.id}`, { id: args.id })
-  const corrected = { id: row.id, rollout_id: row.rollout_id, status: args.status }
+  const row = s.get(input.id)
+  if (!row) return fail("E_NO_TICKET", `no ticket with number ${input.id}`, { id: input.id })
+  const corrected = { id: row.id, rollout_id: row.rollout_id, status: input.status }
   // JTD passed, but an empty-string rollout_id is still missing semantically.
-  if (!args.rollout_id)
+  if (!input.rollout_id)
     return fail("E_STATUS_MISSING_ROLLOUT_ID", `ticket_status requires 'rollout_id' — this ticket's owner session id is "${row.rollout_id}"`, corrected)
   try {
-    const updated = s.setStatus(args.id, { rollout_id: args.rollout_id, status: args.status, last_actor: callerSession ?? null })
-    if (!updated) return fail("E_NO_TICKET", `no ticket with number ${args.id}`, corrected)
+    const updated = s.setStatus(input.id, { rollout_id: input.rollout_id, status: input.status, last_actor: callerSession ?? null })
+    if (!updated) return fail("E_NO_TICKET", `no ticket with number ${input.id}`, corrected)
     return ok(updated)
   } catch (e) {
     const msg = (e as Error).message
@@ -600,46 +622,51 @@ export async function executeStatus(args: any, context: any): Promise<{ content:
 }
 
 export async function executeDelete(args: any, context: any): Promise<{ content: string }> {
-  const s = getStore()
+  const input = objectArgs(args)
   const callerSession = context?.sessionID
+  const s = getStore()
+  const row = isUint32(input.id) ? s.get(input.id) : undefined
   const corrected: Record<string, unknown> = {
-    id: args?.id ?? "<fill: ticket number>",
-    rollout_id: args?.rollout_id ?? "<the ticket's owner session id>",
+    id: row?.id ?? (isUint32(input.id) ? input.id : "<fill: ticket number>"),
+    rollout_id: row?.rollout_id ?? (nonEmptyString(input.rollout_id) ? input.rollout_id : "<the ticket's owner session id>"),
   }
-  if (args?.content !== undefined) corrected.content = args.content
-  const jtd = jtdValidateDelete(args)
+  if (nonEmptyString(input.content) && input.content.length <= 1000) corrected.content = input.content
+  const jtd = jtdValidateDelete(input)
   if (jtd.length) return jtdFail("DELETE", jtd, corrected)
-  const row = s.get(args.id)
-  if (!row) return fail("E_NO_TICKET", `no ticket with number ${args.id}`, corrected)
-  if (!args.rollout_id)
-    return fail("E_DELETE_MISSING_ROLLOUT_ID", `ticket_delete requires 'rollout_id' — this ticket's owner session id is "${row.rollout_id}"`, { id: row.id, rollout_id: row.rollout_id })
-  if (args.content) {
-    try {
-      s.appendComment(args.id, args.content, callerSession ?? null)
-    } catch (e) {
-      return fail("E_DELETE_FAILED", (e as Error).message, corrected)
-    }
-  }
+  if (!row) return fail("E_NO_TICKET", `no ticket with number ${input.id}`, corrected)
+  if (!input.rollout_id)
+    return fail("E_DELETE_MISSING_ROLLOUT_ID", `ticket_delete requires 'rollout_id' — this ticket's owner session id is "${row.rollout_id}"`, corrected)
+  if (row.rollout_id !== input.rollout_id)
+    return fail("E_DELETE_REFUSED", `delete refused: ticket ${row.id} belongs to rollout "${row.rollout_id}", not "${input.rollout_id}" — the owner session id is "${row.rollout_id}"`, corrected)
+  if (input.content && input.content.length > 1000)
+    return fail("E_DELETE_TOO_LONG", "a delete reason is a short note (1000 chars max)", { ...corrected, content: "<fill: short reason>" })
   try {
-    const updated = s.delete(args.id, { rollout_id: args.rollout_id, last_actor: callerSession ?? null })
-    if (!updated) return fail("E_NO_TICKET", `no ticket with number ${args.id}`, corrected)
+    const updated = s.delete(input.id, {
+      rollout_id: input.rollout_id,
+      last_actor: callerSession ?? null,
+      content: input.content || undefined,
+      authorRolloutId: callerSession ?? null,
+    })
+    if (!updated) return fail("E_NO_TICKET", `no ticket with number ${input.id}`, corrected)
     return ok(updated)
   } catch (e) {
     const msg = (e as Error).message
     if (msg.includes("refused"))
-      return fail("E_DELETE_REFUSED", msg + ` — the owner session id is "${row.rollout_id}"`, { id: row.id, rollout_id: row.rollout_id })
+      return fail("E_DELETE_REFUSED", msg + ` — the owner session id is "${row.rollout_id}"`, corrected)
     return fail("E_DELETE_FAILED", msg, corrected)
   }
 }
 
 export async function executeRules(args: any = {}): Promise<{ content: string }> {
-  const jtd = jtdValidateNone(args)
+  const input = objectArgs(args)
+  const jtd = jtdValidateNone(input)
   if (jtd.length) return jtdFail("RULES", jtd, {})
   return { content: rulesText() }
 }
 
 export async function executeHelp(args: any = {}): Promise<{ content: string }> {
-  const jtd = jtdValidateNone(args)
+  const input = objectArgs(args)
+  const jtd = jtdValidateNone(input)
   if (jtd.length) return jtdFail("HELP", jtd, {})
   return { content: helpText() }
 }

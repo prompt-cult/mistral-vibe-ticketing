@@ -41,6 +41,13 @@ export interface SetStatusInput {
   last_actor?: string | null
 }
 
+export interface DeleteInput {
+  rollout_id: string
+  last_actor?: string | null
+  content?: string
+  authorRolloutId?: string | null
+}
+
 export interface ListFilter {
   rollout_id?: string
   status?: TicketStatus
@@ -83,6 +90,17 @@ export class TicketStore {
         FOREIGN KEY (ticket_id) REFERENCES ticket(id)
       );
     `)
+    const ticketColumns = this.db.query("PRAGMA table_info(ticket)").all() as Array<{ name: string }>
+    if (!ticketColumns.some((column) => column.name === "deleted_at")) {
+      try {
+        this.db.exec("ALTER TABLE ticket ADD COLUMN deleted_at TEXT")
+      } catch (error) {
+        // Another Vibe process may have upgraded the same database between
+        // the check and the ALTER. Accept only that race; rethrow real errors.
+        const current = this.db.query("PRAGMA table_info(ticket)").all() as Array<{ name: string }>
+        if (!current.some((column) => column.name === "deleted_at")) throw error
+      }
+    }
   }
 
   private now(): string {
@@ -151,16 +169,30 @@ export class TicketStore {
     return this.get(id)
   }
 
-  delete(id: number, input: { rollout_id: string; last_actor?: string | null }): TicketRow | undefined {
+  delete(id: number, input: DeleteInput): TicketRow | undefined {
     const current = this.get(id)
     if (!current) return undefined
     this.assertOwner(current, input.rollout_id, "delete")
     if (current.deleted_at) return current
     const ts = this.now()
-    this.db.run(
-      `UPDATE ticket SET deleted_at = ?, last_actor = ?, updated_at = ? WHERE id = ?`,
-      [ts, input.last_actor ?? current.last_actor, ts, id],
-    )
+    this.db.exec("BEGIN")
+    try {
+      this.db.run(
+        `UPDATE ticket SET deleted_at = ?, last_actor = ?, updated_at = ? WHERE id = ?`,
+        [ts, input.last_actor ?? current.last_actor, ts, id],
+      )
+      if (input.content) {
+        this.db.run(
+          `INSERT INTO ticket_comment (ticket_id, created_at, content, author_rollout_id)
+           VALUES (?, ?, ?, ?)`,
+          [id, ts, input.content, input.authorRolloutId ?? null],
+        )
+      }
+      this.db.exec("COMMIT")
+    } catch (error) {
+      this.db.exec("ROLLBACK")
+      throw error
+    }
     return this.get(id)
   }
 

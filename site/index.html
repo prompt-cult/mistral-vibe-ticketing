@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mistral-vibe-ticketing — Persistent tickets for Mistral Vibe</title>
+  <meta name="description" content="A dependency-free Mistral Vibe plugin that gives every session a shared, resumable SQLite ticket store with immutable bodies, append-only comments, and automatic todo mirroring.">
+  <meta name="theme-color" content="#0f151b">
+  <script>
+    (function () {
+      var theme = "auto";
+      try {
+        var saved = localStorage.getItem("mistral-vibe-ticketing-theme");
+        if (saved === "auto" || saved === "light" || saved === "navy" || saved === "ayu") {
+          theme = saved;
+        }
+      } catch (error) {}
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.classList.add("js");
+    })();
+  </script>
+  <meta property="og:title" content="mistral-vibe-ticketing">
+  <meta property="og:description" content="Persistent tickets for Mistral Vibe agents. One shared SQLite store across every session and repository.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://prompt-cult.github.io/mistral-vibe-ticketing/">
+  <link rel="canonical" href="https://prompt-cult.github.io/mistral-vibe-ticketing/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script src="theme.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="icon-database" viewBox="0 0 24 24">
+      <ellipse cx="12" cy="5" rx="8" ry="3"></ellipse>
+      <path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"></path>
+      <path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path>
+    </symbol>
+    <symbol id="icon-lock" viewBox="0 0 24 24">
+      <rect x="5" y="10" width="14" height="11" rx="2"></rect>
+      <path d="M8 10V7a4 4 0 0 1 8 0v3"></path>
+      <path d="M12 14v3"></path>
+    </symbol>
+    <symbol id="icon-comment" viewBox="0 0 24 24">
+      <path d="M20 15a3 3 0 0 1-3 3H9l-5 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3z"></path>
+      <path d="M8 8h8M8 12h5"></path>
+    </symbol>
+    <symbol id="icon-status" viewBox="0 0 24 24">
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9"></path>
+      <circle cx="15" cy="7" r="2"></circle>
+      <circle cx="9" cy="17" r="2"></circle>
+    </symbol>
+    <symbol id="icon-archive" viewBox="0 0 24 24">
+      <rect x="3" y="4" width="18" height="5" rx="1"></rect>
+      <path d="M5 9v10h14V9M10 13h4"></path>
+    </symbol>
+    <symbol id="icon-upgrade" viewBox="0 0 24 24">
+      <path d="M12 3v12M7 8l5-5 5 5"></path>
+      <path d="M5 15v5h14v-5"></path>
+    </symbol>
+    <symbol id="icon-list" viewBox="0 0 24 24">
+      <path d="M9 6h11M9 12h11M9 18h11"></path>
+      <path d="M4 6h.01M4 12h.01M4 18h.01"></path>
+    </symbol>
+    <symbol id="icon-session" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"></circle>
+      <path d="M12 11v5M12 8h.01"></path>
+    </symbol>
+  </svg>
+
+  <div class="site-layout">
+    <aside class="site-sidebar">
+      <a class="brand" href="#top" aria-label="mistral-vibe-ticketing home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32">
+            <path d="M7 7h18v5a3 3 0 0 0 0 6v7H7v-7a3 3 0 0 0 0-6z"></path>
+            <path d="M11 12h10M11 16h7M11 20h10"></path>
+          </svg>
+        </span>
+        <span>mistral-vibe-ticketing</span>
+      </a>
+      <nav class="sidebar-nav" aria-label="Documentation navigation">
+        <p class="sidebar-label">Documentation</p>
+        <a href="#top">Overview</a>
+        <a href="#features">Features</a>
+        <a href="#tools">Tools</a>
+        <a href="#install">Install</a>
+        <a href="#data">Data &amp; upgrades</a>
+      </nav>
+      <nav class="sidebar-nav sidebar-project" aria-label="Project navigation">
+        <p class="sidebar-label">Project</p>
+        <a href="https://github.com/prompt-cult/mistral-vibe-ticketing">Repository</a>
+        <a href="https://github.com/prompt-cult/mistral-vibe-ticketing/blob/main/README.md">README</a>
+        <a href="https://github.com/prompt-cult/mistral-vibe-ticketing/issues">Issues</a>
+        <a href="https://github.com/prompt-cult/mistral-vibe-ticketing/releases">Releases</a>
+      </nav>
+    </aside>
+
+    <div class="site-page">
+      <header class="site-header">
+        <div class="header-inner">
+          <span class="header-label">Documentation</span>
+          <a class="menu-title" href="#top">mistral-vibe-ticketing</a>
+          <div class="header-actions">
+            <div class="theme-picker" id="theme-picker">
+              <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Choose color theme" aria-haspopup="true" aria-expanded="false" aria-controls="theme-menu">
+                <span id="theme-toggle-label">Ayu</span>
+                <span class="theme-chevron" aria-hidden="true">▾</span>
+              </button>
+              <ul class="theme-menu" id="theme-menu" role="menu" aria-label="Color themes">
+                <li role="none"><button class="theme-option" type="button" role="menuitemradio" aria-checked="true" data-theme-choice="auto">Auto</button></li>
+                <li role="none"><button class="theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-choice="light">Light</button></li>
+                <li role="none"><button class="theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-choice="navy">Navy</button></li>
+                <li role="none"><button class="theme-option" type="button" role="menuitemradio" aria-checked="false" data-theme-choice="ayu">Ayu</button></li>
+              </ul>
+            </div>
+            <a class="github-link" href="https://github.com/prompt-cult/mistral-vibe-ticketing">GitHub</a>
+          </div>
+        </div>
+      </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Mistral Vibe plugin</p>
+          <h1>Persistent tickets for agents that need to remember.</h1>
+          <p class="lede">One SQLite database outside every repository gives every session a shared, resumable record of work.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#install">Install the plugin</a>
+            <a class="button button-secondary" href="https://github.com/prompt-cult/mistral-vibe-ticketing/blob/main/README.md">Read the README</a>
+          </div>
+          <p class="hero-note">Requires Bun <span aria-hidden="true">·</span> Global or project install <span aria-hidden="true">·</span> No runtime package dependencies</p>
+        </div>
+
+        <aside class="ticket-preview" aria-label="Example ticket record">
+          <div class="preview-topline">
+            <span class="status-pill">in_progress</span>
+            <span class="ticket-number">Ticket #N</span>
+          </div>
+          <h2>Keep work moving across sessions</h2>
+          <p class="preview-body">Immutable body. Append-only comments. One durable source of truth.</p>
+          <div class="preview-comments">
+            <div class="preview-comment">
+              <span class="comment-author">delegator</span>
+              <p>Spec written and ready.</p>
+            </div>
+            <div class="preview-comment">
+              <span class="comment-author">delegatee</span>
+              <p>Implementation complete.</p>
+            </div>
+          </div>
+          <div class="preview-footer">
+            <span>Shared SQLite store</span>
+            <span>WAL mode</span>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <div class="stat-strip">
+      <div class="container stat-grid">
+        <div class="stat"><strong>10</strong><span>MCP tools</span></div>
+        <div class="stat"><strong>5</strong><span>ticket statuses</span></div>
+        <div class="stat"><strong>1</strong><span>shared SQLite store</span></div>
+        <div class="stat"><strong>0</strong><span>hard deletes</span></div>
+      </div>
+    </div>
+
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-heading">
+          <p class="eyebrow">Built for continuity</p>
+          <h2><a class="header" href="#features">A durable record, not another chat log.</a></h2>
+          <p>Tickets keep the specification stable while comments, status, and session context accumulate around it.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="feature-card">
+            <span class="feature-icon" aria-hidden="true"><svg><use href="#icon-database"></use></svg></span>
+            <h3>Persistent shared SQLite store</h3>
+            <p>One database per user, outside every repository, keeps tickets available across sessions and projects.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-icon" aria-hidden="true"><svg><use href="#icon-lock"></use></svg></span>
+            <h3>Immutable ticket bodies</h3>
+            <p>Write the specification once. Only status, actor, update timestamp, and soft-delete metadata can change afterward.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-icon" aria-hidden="true"><svg><use href="#icon-comment"></use></svg></span>
+            <h3>Append-only comments</h3>
+            <p>Add short go/no-go notes without rewriting history. Each comment is stamped with its author session.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-icon" aria-hidden="true"><svg><use href="#icon-status"></use></svg></span>
+            <h3>Explicit statuses</h3>
+            <p>Move work through <code>pending</code>, <code>in_progress</code>, <code>completed</code>, <code>cancelled</code>, and <code>superseded</code>.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-icon" aria-hidden="true"><svg><use href="#icon-archive"></use></svg></span>
+            <h3>Soft delete, full audit trail</h3>
+            <p>Deletion sets <code>deleted_at</code>; the row and its comments remain. Include deleted tickets when you need an audit.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-icon" aria-hidden="true"><svg><use href="#icon-upgrade"></use></svg></span>
+            <h3>Automatic schema upgrades</h3>
+            <p>Opening the store creates missing tables and applies idempotent upgrades, including the nullable soft-delete column.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-icon" aria-hidden="true"><svg><use href="#icon-list"></use></svg></span>
+            <h3>Todo mirror</h3>
+            <p>Numbered todo items update matching ticket status when the owning session id matches. Hook failures never block todo updates.</p>
+          </article>
+          <article class="feature-card">
+            <span class="feature-icon" aria-hidden="true"><svg><use href="#icon-session"></use></svg></span>
+            <h3>Session-id probe</h3>
+            <p>Discover the exact Vibe session id with a two-step marker search so automatic mirroring works reliably.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tools" id="tools">
+      <div class="container">
+        <div class="section-heading heading-split">
+          <div>
+            <p class="eyebrow">Tool surface</p>
+            <h2><a class="header" href="#tools">Ten tools. One clear contract.</a></h2>
+          </div>
+          <p>Each action has its own MCP tool. Call <code>ticket_help</code> for the full contract and structured recovery guidance.</p>
+        </div>
+
+        <div class="tools-grid">
+          <article class="tool-card">
+            <code>ticket_add</code>
+            <p>Create a numbered ticket and write its immutable body.</p>
+          </article>
+          <article class="tool-card">
+            <code>ticket_get</code>
+            <p>Read one ticket with its comments in chronological order.</p>
+          </article>
+          <article class="tool-card">
+            <code>ticket_list</code>
+            <p>List one session’s tickets or all tickets, with status and deletion filters.</p>
+          </article>
+          <article class="tool-card">
+            <code>ticket_comment</code>
+            <p>Append a short go/no-go note, up to 1,000 characters.</p>
+          </article>
+          <article class="tool-card">
+            <code>ticket_status</code>
+            <p>Set an owner-gated ticket status.</p>
+          </article>
+          <article class="tool-card">
+            <code>ticket_delete</code>
+            <p>Soft-delete an owner-gated ticket and optionally record a reason.</p>
+          </article>
+          <article class="tool-card">
+            <code>ticket_rules</code>
+            <p>Read the delegatee banner and standing subagent rules.</p>
+          </article>
+          <article class="tool-card">
+            <code>ticket_help</code>
+            <p>Load the complete ticket contract and recovery guidance.</p>
+          </article>
+          <article class="tool-card">
+            <code>session_id_write_marker</code>
+            <p>Mint a marker and return the command that writes it to the current Vibe journal.</p>
+          </article>
+          <article class="tool-card">
+            <code>session_id_find_marker</code>
+            <p>Search Vibe session logs read-only and return the matching session id.</p>
+          </article>
+        </div>
+        <p class="tool-note">Tool discovery is available through Vibe’s normal tool search; the TypeScript group name can vary by Vibe version.</p>
+      </div>
+    </section>
+
+    <section class="section" id="install">
+      <div class="container install-grid">
+        <div>
+          <p class="eyebrow">Get started</p>
+          <h2><a class="header" href="#install">Install in a minute.</a></h2>
+          <p class="section-intro">Requires <a href="https://bun.sh">Bun</a> on <code>PATH</code>. The installer replaces the destination with a clean copy of the runtime files.</p>
+
+          <ol class="steps">
+            <li>
+              <span class="step-number" aria-hidden="true">1</span>
+              <div class="step-content">
+                <h3>Check Bun</h3>
+                <pre><code>command -v bun</code></pre>
+              </div>
+            </li>
+            <li>
+              <span class="step-number" aria-hidden="true">2</span>
+              <div class="step-content">
+                <h3>Install globally or for one project</h3>
+                <pre><code># Global install
+./install.sh
+
+# Project install, run from the target repository
+/path/to/mistral-vibe-ticketing/install.sh --project</code></pre>
+              </div>
+            </li>
+            <li>
+              <span class="step-number" aria-hidden="true">3</span>
+              <div class="step-content">
+                <h3>Reload Vibe</h3>
+                <p>Run <code>/reload</code> in Vibe, or start a new session.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <aside class="install-aside" aria-label="Installation details">
+          <div>
+            <h3>Global install</h3>
+            <p><code>~/.vibe/plugins/ticketing/</code></p>
+          </div>
+          <div>
+            <h3>Project install</h3>
+            <p>Use <code>--project</code> from the target repository.</p>
+          </div>
+          <div>
+            <h3>Clean runtime copy</h3>
+            <p>The installer does not copy <code>.git</code>, <code>.tmp</code>, or project-local <code>.vibe</code> state.</p>
+          </div>
+          <div>
+            <h3>No runtime dependencies</h3>
+            <p>The plugin runs on Bun’s standard library and fetches nothing at install or startup.</p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section section-soft" id="data">
+      <div class="container data-grid">
+        <div>
+          <p class="eyebrow">Your data</p>
+          <h2><a class="header" href="#data">Local, shared, and upgrade-safe.</a></h2>
+          <p>The default store lives outside the repository at:</p>
+          <pre class="path"><code>~/.config/mistral-vibe/mistral-vibe-ticketing/ticket.db</code></pre>
+          <p>Set <code>TICKET_DB_HOME</code> to use a different directory. The database is private to the current user and shared by all sessions and repositories for that user.</p>
+        </div>
+        <div class="data-details">
+          <article>
+            <h3>WAL mode</h3>
+            <p>SQLite write-ahead logging is enabled for the local store.</p>
+          </article>
+          <article>
+            <h3>Idempotent upgrades</h3>
+            <p>Missing tables are created on open. Older ticket tables gain <code>deleted_at</code> without losing rows or comments.</p>
+          </article>
+          <article>
+            <h3>Audit when needed</h3>
+            <p>Soft-deleted tickets are hidden by default; <code>include_deleted=true</code> reveals them.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section cta-section" id="next-steps">
+      <div class="container cta-inner">
+        <div>
+          <p class="eyebrow">Ready when your next session starts</p>
+          <h2><a class="header" href="#next-steps">Give every agent the same memory.</a></h2>
+          <p>Install the plugin and keep tickets, comments, and status in one durable place.</p>
+        </div>
+        <div class="cta-actions">
+          <a class="button button-primary" href="#install">Install now</a>
+          <a class="button button-secondary" href="https://github.com/prompt-cult/mistral-vibe-ticketing/releases">View releases</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <a class="brand footer-brand" href="#top">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <path d="M7 7h18v5a3 3 0 0 0 0 6v7H7v-7a3 3 0 0 0 0-6z"></path>
+              <path d="M11 12h10M11 16h7M11 20h10"></path>
+            </svg>
+          </span>
+          <span>mistral-vibe-ticketing</span>
+        </a>
+        <p>Persistent tickets for Mistral Vibe agents.</p>
+      </div>
+      <nav class="footer-nav" aria-label="Footer navigation">
+        <a href="https://github.com/prompt-cult/mistral-vibe-ticketing">Repository</a>
+        <a href="https://github.com/prompt-cult/mistral-vibe-ticketing/blob/main/README.md">README</a>
+        <a href="https://github.com/prompt-cult/mistral-vibe-ticketing/issues">Issues</a>
+        <a href="https://github.com/prompt-cult/mistral-vibe-ticketing/releases">Releases</a>
+      </nav>
+    </div>
+  </footer>
+    </div>
+  </div>
+</body>
+</html>

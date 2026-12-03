@@ -1,8 +1,7 @@
-// session-id.test.ts — the session-id probe tools (issue #1): write_marker
-// is a pure mint/echo of uuid+ts+command_line; find_marker greps the Vibe
-// session logs, newest-mtime-first, unified layout first and the renamed
-// legacy archives only. Exercised with bun:test against a fixture tree
-// under a temp TICKET_TEST_VIBE_HOME — no network, no real ~/.vibe.
+// session-id.test.ts — the two-step session-id probe. write_marker mints or
+// accepts a uuid and timestamp; find_marker searches Vibe's local session logs,
+// newest-mtime-first, unified layout first and renamed legacy archives only.
+// Tests use an isolated fixture tree and never read real Vibe logs.
 import { test, expect, beforeAll } from "bun:test"
 import { mkdtempSync, mkdirSync, writeFileSync, utimesSync } from "node:fs"
 import { join } from "node:path"
@@ -26,6 +25,7 @@ const UUID_C = "cccccccc-1111-2222-3333-444444444444"
 const TS = "2026-11-12T15:06:48.019Z"
 
 beforeAll(() => {
+  mkdirSync(".tmp", { recursive: true })
   home = mkdtempSync(join(".tmp", "session-id-test-"))
   process.env.TICKET_TEST_VIBE_HOME = home
   // Fixture: two unified sessions + one legacy archive.
@@ -36,7 +36,7 @@ beforeAll(() => {
     join(a, "0000000000000317.jsonl"),
     JSON.stringify({ type: "core_input", value: `echo "VIBE-ROLLOUT-MARKER ${UUID_A} @${TS}"` }) + "\n",
   )
-  writeFileSync(join(home, "logs", "session", "unified", "sessA-dir", "meta.json"), JSON.stringify({ id: "sessA-id" }))
+  writeFileSync(join(home, "logs", "session", "unified", "sessA-dir", "meta.json"), JSON.stringify({ session_id: "sessA-id" }))
   // Session B: newer mtime, matches UUID_B; no meta.json id → dir-name fallback.
   const b = join(home, "logs", "session", "unified", "sessB-dir", "journal")
   mkdirSync(b, { recursive: true })
@@ -79,6 +79,15 @@ test("write_marker honours supplied uuid/ts and echoes them verbatim", async () 
   expect(r.command_line).toBe(`echo "VIBE-ROLLOUT-MARKER ${UUID_A} @${TS}"`)
 })
 
+test("write_marker validation failures return safe corrected_call values", async () => {
+  const badUuid = envelope((await executeWriteMarker({ uuid: "not-a-uuid" }, {})).content)
+  expect(badUuid.code).toBe("E_WRITE_MARKER_BAD_UUID")
+  expect(badUuid.corrected_call).toEqual({})
+  const badTimestamp = envelope((await executeWriteMarker({ ts: "yesterday" }, {})).content)
+  expect(badTimestamp.code).toBe("E_WRITE_MARKER_BAD_TS")
+  expect(badTimestamp.corrected_call).toEqual({})
+})
+
 // ─── schemas gate the probe tools like every other tool ──────────────────────
 
 test("the probe validators return the envelope with corrected_call on bad input", async () => {
@@ -102,8 +111,10 @@ test("find_marker returns structured envelopes: missing / bad type / bad uuid", 
   expect(e1.corrected_call.uuid).toContain("<fill:")
   const e2 = envelope((await executeFindMarker({ uuid: 7 }, {})).content)
   expect(e2.code).toBe("E_FIND_MARKER_BAD_UUID")
+  expect(e2.corrected_call.uuid).toContain("<fill:")
   const e3 = envelope((await executeFindMarker({ uuid: "not-a-uuid" }, {})).content)
   expect(e3.code).toBe("E_FIND_MARKER_BAD_UUID")
+  expect(e3.corrected_call.uuid).toContain("<fill:")
   const e4 = envelope((await executeFindMarker({ uuid: UUID_A, junk: 1 }, {})).content)
   expect(e4.code).toBe("E_FIND_MARKER_EXTRA_PROPERTY")
   expect(e4.corrected_call.uuid).toBe(UUID_A)

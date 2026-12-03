@@ -1,10 +1,9 @@
-// ticket.test.ts — the split-tool contract (issue #18): one tool per
-// action, per-tool required schemas, and the {code, message,
-// corrected_call} envelope on every failure path. The acceptance: a
-// corrected_call re-emitted verbatim succeeds. Exercised with bun:test
-// without loading opencode; TICKET_DB_HOME points at a gitignored scratch
-// dir so the shared ticket DB is never touched.
+// ticket.test.ts — the split-tool contract: one tool per action, per-tool
+// required schemas, and the {code, message, corrected_call} envelope on
+// validation and handler failures. Exercised with bun:test against isolated
+// scratch databases.
 import { test, expect, beforeAll } from "bun:test"
+import { Database } from "bun:sqlite"
 import { mkdirSync, mkdtempSync } from "node:fs"
 import { join } from "node:path"
 import {
@@ -24,16 +23,19 @@ import {
   LIST_INPUT,
   COMMENT_INPUT,
   STATUS_INPUT,
+  DELETE_INPUT,
   ADD_JTD,
   GET_JTD,
   LIST_JTD,
   COMMENT_JTD,
   STATUS_JTD,
+  DELETE_JTD,
   jtdValidateAdd,
   jtdValidateGet,
   jtdValidateList,
   jtdValidateComment,
   jtdValidateStatus,
+  jtdValidateDelete,
   jtdValidateNone,
 } from "./ticket"
 
@@ -68,6 +70,9 @@ test("each tool's schema declares its required params and rejects junk keys", ()
   expect(COMMENT_INPUT.properties.content.maxLength).toBe(1000)
   expect(STATUS_INPUT.required).toEqual(["id", "rollout_id", "status"])
   expect(STATUS_INPUT.additionalProperties).toBe(false)
+  expect(DELETE_INPUT.required).toEqual(["id", "rollout_id"])
+  expect(DELETE_INPUT.additionalProperties).toBe(false)
+  expect(DELETE_INPUT.properties.content.maxLength).toBe(1000)
 })
 
 // ─── The envelope: every failure path, and the verbatim-re-emit acceptance ──
@@ -141,6 +146,25 @@ test("every validation failure returns {code, message, corrected_call}; each mis
     expect(e.message).toContain("ticket_help")
 })
 
+test("validation errors return safe corrected_call values and optional-property failures keep their stable codes", async () => {
+  const created = await add("corrected call test", "ses_corrected")
+  const badGet = envelope((await executeGet({ id: "seven" }, {})).content)
+  expect(badGet.code).toBe("E_GET_BAD_ID")
+  expect(badGet.corrected_call.id).toContain("<fill:")
+
+  const badListStatus = envelope((await executeList({ rollout_id: "ses_corrected", status: "bogus" }, {})).content)
+  expect(badListStatus.code).toBe("E_LIST_BAD_STATUS")
+  expect(badListStatus.corrected_call).toEqual({ rollout_id: "ses_corrected" })
+
+  const bothScopes = envelope((await executeList({ rollout_id: "ses_corrected", all: true }, {})).content)
+  expect(bothScopes.code).toBe("E_LIST_BAD_SCOPE")
+  expect(bothScopes.corrected_call).toEqual({ rollout_id: "ses_corrected" })
+
+  const badDeleteReason = envelope((await executeDelete({ id: created.id, rollout_id: "ses_corrected", content: 7 }, {})).content)
+  expect(badDeleteReason.code).toBe("E_DELETE_BAD_CONTENT")
+  expect(badDeleteReason.corrected_call).toEqual({ id: created.id, rollout_id: "ses_corrected" })
+})
+
 test("a comment over 1000 chars is E_COMMENT_TOO_LONG with the channel-naming message; 1000 exactly lands", async () => {
   const created = await add("cap test", "ses_cap")
   const e1 = envelope((await executeComment({ id: created.id, content: "x".repeat(1001) }, {})).content)
@@ -185,7 +209,7 @@ test("list: one session by id, status filter combines, all=true lists every sess
 
 test("help states the whole contract: tools, doctrine, envelope; no action strings", async () => {
   const content = (await executeHelp()).content
-  for (const tool of ["ticket_add", "ticket_get", "ticket_list", "ticket_comment", "ticket_status", "ticket_rules", "ticket_help"]) {
+  for (const tool of ["ticket_add", "ticket_get", "ticket_list", "ticket_comment", "ticket_status", "ticket_delete", "ticket_rules", "ticket_help"]) {
     expect(content).toContain(tool)
   }
   expect(content).toContain("rollout_id IS the session id")
@@ -193,8 +217,10 @@ test("help states the whole contract: tools, doctrine, envelope; no action strin
   expect(content).toContain("NAME the session id the delegatee must use")
   expect(content).toContain("Too simple to get wrong")
   expect(content).toContain("corrected_call")
-  expect(content).toContain("IMMUTABLE record")
+  expect(content).toContain("IMMUTABLE body")
   expect(content).toContain("one id, no other")
+  expect(content).toContain("One-to-one: every top-level todo item IS one ticket")
+  expect(content).toContain("There is no hard delete")
 })
 
 test("the rules banner opens with the division of labour, immutability, no-prereq, and the envelope recovery", async () => {
@@ -211,7 +237,7 @@ test("the rules banner opens with the division of labour, immutability, no-prere
   expect(content).toContain("STOP calling it")
 })
 
-// ─── Red/Green: the RFC 8927 validators gate every handler (issue #18) ──────
+// ─── The RFC 8927 validators gate every handler ─────────────────────────────
 
 test("the RFC 8927 validators: the legal set is exact — unit level", () => {
   // add: rollout_id+todo required, md_content optional, junk rejected
@@ -237,6 +263,11 @@ test("the RFC 8927 validators: the legal set is exact — unit level", () => {
   expect(jtdValidateStatus({ id: 1, rollout_id: "s", status: "superseded" })).toEqual([])
   expect(jtdValidateStatus({ id: 1, rollout_id: "s", status: "bogus" })[0].schemaPath).toBe("/properties/status/enum")
   expect(jtdValidateStatus({ id: 1, status: "pending" })[0].schemaPath).toBe("/properties/rollout_id")
+  // delete: id+rollout_id required, optional reason, junk rejected
+  expect(jtdValidateDelete({ id: 1, rollout_id: "s" })).toEqual([])
+  expect(jtdValidateDelete({ id: 1, rollout_id: "s", content: "retired" })).toEqual([])
+  expect(jtdValidateDelete({ id: 1, rollout_id: "s", content: 7 })[0].schemaPath).toBe("/optionalProperties/content/type")
+  expect(jtdValidateDelete({ id: 1, rollout_id: "s", junk: true })[0].schemaPath).toBe("")
   // none: rules/help take no params at all
   expect(jtdValidateNone({})).toEqual([])
   expect(jtdValidateNone({ junk: 1 })).toEqual([{ instancePath: "/junk", schemaPath: "" }])
@@ -250,6 +281,8 @@ test("the RFC 8927 sets and the harness-facing JSON Schema declare the same lega
   expect(Object.keys(GET_JTD.properties).sort()).toEqual(GET_INPUT.required.slice().sort())
   expect(Object.keys(COMMENT_JTD.properties).sort()).toEqual(COMMENT_INPUT.required.slice().sort())
   expect(Object.keys(STATUS_JTD.properties).sort()).toEqual(STATUS_INPUT.required.slice().sort())
+  expect(Object.keys(DELETE_JTD.properties).sort()).toEqual(DELETE_INPUT.required.slice().sort())
+  expect(Object.keys(DELETE_JTD.optionalProperties!).sort()).toEqual(["content"])
   expect(Object.keys(ADD_JTD.optionalProperties!).sort()).toEqual(["md_content"])
   expect(Object.keys(LIST_JTD.optionalProperties!).sort()).toEqual(Object.keys(LIST_INPUT.properties).sort())
   expect(STATUS_JTD.properties.status.enum).toEqual(["pending", "in_progress", "completed", "cancelled", "superseded"])
@@ -305,21 +338,81 @@ test("the todowrite mirror is unchanged: flushing 'N: …' closes ticket N for t
   store.close()
 })
 
-test("soft-delete: ticket_delete sets deleted_at, hides from default list, include_deleted reveals it", async () => {
+test("soft-delete is owner-gated and atomic, hides by default, and is idempotent", async () => {
   const created = await add("softdel test", "ses_sd")
-  // owner-only refusal
-  const refused = parseEnvelope((await executeDelete({ id: created.id, rollout_id: "ses_wrong" }, { sessionID: "ses_x" })).content)
-  expect(refused?.code).toBe("E_DELETE_REFUSED")
-  // delete with a reason comment
-  const ok = JSON.parse((await executeDelete({ id: created.id, rollout_id: "ses_sd", content: "done, retiring" }, { sessionID: "ses_sd" })).content)
-  expect(ok.deleted_at).toBeTruthy()
-  // hidden by default
+  const store = new TicketStore(ticketDbPath())
+
+  const refused = envelope((await executeDelete({ id: created.id, rollout_id: "ses_wrong", content: "must not land" }, { sessionID: "ses_x" })).content)
+  expect(refused.code).toBe("E_DELETE_REFUSED")
+  expect(store.get(created.id)?.deleted_at).toBeNull()
+  expect(store.getComments(created.id)).toEqual([])
+
+  const tooLong = envelope((await executeDelete({ id: created.id, rollout_id: "ses_sd", content: "x".repeat(1001) }, { sessionID: "ses_sd" })).content)
+  expect(tooLong.code).toBe("E_DELETE_TOO_LONG")
+  expect(store.get(created.id)?.deleted_at).toBeNull()
+  expect(store.getComments(created.id)).toEqual([])
+
+  const deleted = JSON.parse((await executeDelete({ id: created.id, rollout_id: "ses_sd", content: "done, retiring" }, { sessionID: "ses_sd" })).content)
+  expect(deleted.deleted_at).toBeTruthy()
+  expect(store.getComments(created.id).map((comment) => comment.content)).toEqual(["done, retiring"])
+  expect(store.getComments(created.id)[0].author_rollout_id).toBe("ses_sd")
+
   const hidden = JSON.parse((await executeList({ rollout_id: "ses_sd" }, {})).content)
   expect(hidden.some((r: { id: number }) => r.id === created.id)).toBe(false)
-  // revealed with include_deleted
   const shown = JSON.parse((await executeList({ rollout_id: "ses_sd", include_deleted: true }, {})).content)
   expect(shown.some((r: { id: number }) => r.id === created.id)).toBe(true)
-  // idempotent: second delete returns same row
-  const again = JSON.parse((await executeDelete({ id: created.id, rollout_id: "ses_sd" }, { sessionID: "ses_sd" })).content)
-  expect(again.deleted_at).toBe(ok.deleted_at)
+
+  expect(store.syncStatuses([{ content: `${created.id}: softdel test`, status: "completed" }], "ses_sd")).toEqual([])
+  expect(store.get(created.id)?.status).toBe("pending")
+
+  const again = JSON.parse((await executeDelete({ id: created.id, rollout_id: "ses_sd", content: "again" }, { sessionID: "ses_sd" })).content)
+  expect(again.deleted_at).toBe(deleted.deleted_at)
+  expect(store.getComments(created.id).map((comment) => comment.content)).toEqual(["done, retiring"])
+  store.close()
+})
+
+test("opening a pre-soft-delete database adds deleted_at without losing rows or comments", () => {
+  const dir = mkdtempSync(join(".tmp", "ticket-upgrade-"))
+  const path = join(dir, "ticket.db")
+  const legacy = new Database(path)
+  legacy.exec(`
+    CREATE TABLE ticket (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      todo TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      rollout_id TEXT NOT NULL,
+      last_actor TEXT,
+      md_content TEXT
+    );
+    CREATE TABLE ticket_comment (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      content TEXT NOT NULL CHECK (length(content) <= 1000),
+      author_rollout_id TEXT,
+      FOREIGN KEY (ticket_id) REFERENCES ticket(id)
+    );
+  `)
+  legacy.run("INSERT INTO ticket (created_at, updated_at, todo, status, rollout_id, md_content) VALUES (?, ?, ?, ?, ?, ?)", [
+    "2026-01-01T00:00:00.000Z",
+    "2026-01-01T00:00:00.000Z",
+    "legacy row",
+    "pending",
+    "ses_legacy",
+    "keep me",
+  ])
+  legacy.run("INSERT INTO ticket_comment (ticket_id, created_at, content) VALUES (?, ?, ?)", [1, "2026-01-01T00:00:00.000Z", "keep comment"])
+  legacy.close()
+
+  const upgraded = new TicketStore(path)
+  expect(upgraded.get(1)).toMatchObject({ todo: "legacy row", md_content: "keep me", deleted_at: null })
+  expect(upgraded.getComments(1)[0].content).toBe("keep comment")
+  expect(upgraded.list({ rollout_id: "ses_legacy" }).map((row) => row.id)).toEqual([1])
+  upgraded.close()
+
+  const reopened = new TicketStore(path)
+  expect(reopened.get(1)?.deleted_at).toBeNull()
+  reopened.close()
 })
