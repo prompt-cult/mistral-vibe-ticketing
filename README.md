@@ -128,13 +128,13 @@ Validation failures return `{code, message, corrected_call}`. Fill any
 Inside Vibe, the default database is:
 
 ```text
-~/.vibe/plugin-data/ticketing/ticket.db
+~/.vibe/plugin-data/…/ticketing/ticket.db
 ```
 
-Vibe injects this per-plugin data directory into both the MCP server and the
-todo hook, so they always use the same store. On the first Vibe open, an
-existing database at the former default location is copied into the plugin data
-directory; the original file is left untouched as a backup.
+Vibe may insert a content-hash directory under `plugin-data`; both the MCP
+server and todo hook receive the same resolved `PLUGIN_DATA` path. On the first
+Vibe open, an existing database at the former default location is copied into
+the plugin data directory; the original file is left untouched as a backup.
 
 For direct non-Vibe runs, set `TICKET_DB_HOME` to override the directory. Without
 it, the former location remains the default:

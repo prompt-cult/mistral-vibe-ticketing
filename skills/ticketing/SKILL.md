@@ -10,8 +10,9 @@ Plugin and skill version: 1.3.3
 A ticket has an immutable body and an append-only comment stream. Status and
 soft-delete metadata are the only mutable fields. The todo list is ephemeral
 ordering; inside Vibe the database is one SQLite file in Vibe's per-plugin data
-directory (`~/.vibe/plugin-data/ticketing/ticket.db`), shared by all sessions for
-the current user. Direct non-Vibe runs use `TICKET_DB_HOME` when set, otherwise
+directory (`~/.vibe/plugin-data/…/ticketing/ticket.db`; Vibe may insert a
+content-hash directory), shared by all sessions for the current user. Direct
+non-Vibe runs use `TICKET_DB_HOME` when set, otherwise
 `~/.config/mistral-vibe/mistral-vibe-ticketing/ticket.db`.
 
 ## How to reach the tools

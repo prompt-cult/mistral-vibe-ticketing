@@ -26,12 +26,14 @@ The store uses one SQLite database per user. Inside Vibe, both the MCP server
 and hooks receive the same `PLUGIN_DATA` directory, so the database lives at:
 
 ```text
-~/.vibe/plugin-data/ticketing/ticket.db
+~/.vibe/plugin-data/…/ticketing/ticket.db
 ```
 
-On first use, a database at the former default location is copied into
-`PLUGIN_DATA` with SQLite `VACUUM INTO`; the source remains untouched. Direct
-non-Vibe runs honor `TICKET_DB_HOME`, then fall back to:
+Vibe may insert a content-hash directory under `plugin-data`; both the MCP
+server and hooks receive the same resolved `PLUGIN_DATA` path. On first use, a
+database at the former default location is copied into `PLUGIN_DATA` with
+SQLite `VACUUM INTO`; the source remains untouched. Direct non-Vibe runs honor
+`TICKET_DB_HOME`, then fall back to:
 
 ```text
 ~/.config/mistral-vibe/mistral-vibe-ticketing/ticket.db
