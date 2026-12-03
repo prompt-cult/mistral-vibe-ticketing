@@ -4,7 +4,7 @@
 // scratch databases.
 import { test, expect, beforeAll } from "bun:test"
 import { Database } from "bun:sqlite"
-import { mkdirSync, mkdtempSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync } from "node:fs"
 import { join } from "node:path"
 import plugin from "../plugin.json" with { type: "json" }
 import {
@@ -19,6 +19,8 @@ import {
   parseEnvelope,
   TicketStore,
   ticketDbPath,
+  legacyTicketDbPath,
+  migrateLegacyDatabase,
   ADD_INPUT,
   GET_INPUT,
   LIST_INPUT,
@@ -371,6 +373,100 @@ test("soft-delete is owner-gated and atomic, hides by default, and is idempotent
   expect(again.deleted_at).toBe(deleted.deleted_at)
   expect(store.getComments(created.id).map((comment) => comment.content)).toEqual(["done, retiring"])
   store.close()
+})
+
+test("Vibe PLUGIN_DATA is authoritative and direct runs still honor TICKET_DB_HOME", () => {
+  const previousPluginData = process.env.PLUGIN_DATA
+  const previousTicketDbHome = process.env.TICKET_DB_HOME
+  try {
+    process.env.PLUGIN_DATA = "/vibe/plugin-data/ticketing"
+    process.env.TICKET_DB_HOME = "/direct/ticket-home"
+    expect(ticketDbPath()).toBe("/vibe/plugin-data/ticketing/ticket.db")
+
+    delete process.env.PLUGIN_DATA
+    expect(ticketDbPath()).toBe("/direct/ticket-home/ticket.db")
+
+    delete process.env.TICKET_DB_HOME
+    expect(ticketDbPath()).toBe(legacyTicketDbPath())
+  } finally {
+    if (previousPluginData === undefined) delete process.env.PLUGIN_DATA
+    else process.env.PLUGIN_DATA = previousPluginData
+    if (previousTicketDbHome === undefined) delete process.env.TICKET_DB_HOME
+    else process.env.TICKET_DB_HOME = previousTicketDbHome
+  }
+})
+
+test("legacy database migration copies committed rows and leaves the source in place", () => {
+  const dir = mkdtempSync(join(".tmp", "ticket-migrate-"))
+  const source = join(dir, "legacy", "ticket.db")
+  const target = join(dir, "plugin-data", "ticket.db")
+  mkdirSync(join(dir, "legacy"), { recursive: true })
+  const legacy = new Database(source)
+  legacy.exec("CREATE TABLE ticket (id INTEGER PRIMARY KEY, todo TEXT NOT NULL)")
+  legacy.run("INSERT INTO ticket (id, todo) VALUES (?, ?)", [1, "preserve me"])
+  legacy.close()
+
+  expect(migrateLegacyDatabase(source, target)).toBe(true)
+  expect(existsSync(source)).toBe(true)
+  const migrated = new Database(target)
+  expect(migrated.query("SELECT todo FROM ticket WHERE id = 1").get()).toEqual({ todo: "preserve me" })
+  migrated.close()
+  expect(migrateLegacyDatabase(source, target)).toBe(false)
+})
+
+test("opening a Vibe store migrates the former default database into PLUGIN_DATA", () => {
+  const previousHome = process.env.HOME
+  const previousPluginData = process.env.PLUGIN_DATA
+  const previousTicketDbHome = process.env.TICKET_DB_HOME
+  const home = mkdtempSync(join(".tmp", "ticket-vibe-home-"))
+  try {
+    process.env.HOME = home
+    process.env.PLUGIN_DATA = join(home, ".vibe", "plugin-data", "ticketing")
+    delete process.env.TICKET_DB_HOME
+    const source = legacyTicketDbPath()
+    mkdirSync(join(home, ".config", "mistral-vibe", "mistral-vibe-ticketing"), { recursive: true })
+    const legacy = new Database(source)
+    legacy.exec(`
+      CREATE TABLE ticket (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        todo TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        rollout_id TEXT NOT NULL,
+        last_actor TEXT,
+        md_content TEXT
+      );
+      CREATE TABLE ticket_comment (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ticket_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        content TEXT NOT NULL,
+        author_rollout_id TEXT
+      );
+    `)
+    legacy.run("INSERT INTO ticket (created_at, updated_at, todo, rollout_id, md_content) VALUES (?, ?, ?, ?, ?)", [
+      "2026-01-01T00:00:00.000Z",
+      "2026-01-01T00:00:00.000Z",
+      "legacy vibe ticket",
+      "legacy-session",
+      "legacy body",
+    ])
+    legacy.close()
+
+    const store = new TicketStore()
+    expect(store.get(1)).toMatchObject({ todo: "legacy vibe ticket", deleted_at: null })
+    expect(ticketDbPath()).toBe(join(home, ".vibe", "plugin-data", "ticketing", "ticket.db"))
+    expect(existsSync(source)).toBe(true)
+    store.close()
+  } finally {
+    if (previousHome === undefined) delete process.env.HOME
+    else process.env.HOME = previousHome
+    if (previousPluginData === undefined) delete process.env.PLUGIN_DATA
+    else process.env.PLUGIN_DATA = previousPluginData
+    if (previousTicketDbHome === undefined) delete process.env.TICKET_DB_HOME
+    else process.env.TICKET_DB_HOME = previousTicketDbHome
+  }
 })
 
 test("opening a pre-soft-delete database adds deleted_at without losing rows or comments", () => {

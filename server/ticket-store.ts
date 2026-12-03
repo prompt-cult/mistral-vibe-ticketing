@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite"
-import { mkdirSync } from "node:fs"
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { homedir } from "node:os"
 
@@ -55,19 +55,52 @@ export interface ListFilter {
   include_deleted?: boolean
 }
 
+export function legacyTicketDbPath(): string {
+  return join(process.env.HOME ?? homedir(), ".config", "mistral-vibe", "mistral-vibe-ticketing", "ticket.db")
+}
+
 export function ticketDbPath(): string {
-  return join(
-    process.env.TICKET_DB_HOME ?? join(homedir(), ".config", "mistral-vibe", "mistral-vibe-ticketing"),
-    "ticket.db",
-  )
+  // Vibe injects PLUGIN_DATA into both MCP servers and hooks. It must win over
+  // TICKET_DB_HOME here because only hooks inherit the host environment.
+  if (process.env.PLUGIN_DATA) return join(process.env.PLUGIN_DATA, "ticket.db")
+  if (process.env.TICKET_DB_HOME) return join(process.env.TICKET_DB_HOME, "ticket.db")
+  return legacyTicketDbPath()
+}
+
+export function migrateLegacyDatabase(source: string, target: string): boolean {
+  if (source === target || !existsSync(source) || existsSync(target)) return false
+  mkdirSync(dirname(target), { recursive: true })
+  const temporary = `${target}.migrating.${process.pid}`
+  rmSync(temporary, { force: true })
+  const db = new Database(source)
+  try {
+    const escapedTemporary = temporary.replaceAll("'", "''")
+    db.exec(`VACUUM INTO '${escapedTemporary}'`)
+    if (existsSync(target)) {
+      rmSync(temporary, { force: true })
+      return false
+    }
+    renameSync(temporary, target)
+  } catch (error) {
+    rmSync(temporary, { force: true })
+    // A concurrent Vibe process may have completed the same copy first.
+    if (!existsSync(target)) throw error
+  } finally {
+    db.close()
+  }
+  return true
 }
 
 export class TicketStore {
   private db: Database
 
-  constructor(dbPath: string = ticketDbPath()) {
-    mkdirSync(dirname(dbPath), { recursive: true })
-    this.db = new Database(dbPath)
+  constructor(dbPath?: string) {
+    const resolvedPath = dbPath ?? ticketDbPath()
+    if (dbPath === undefined && process.env.PLUGIN_DATA) {
+      migrateLegacyDatabase(legacyTicketDbPath(), resolvedPath)
+    }
+    mkdirSync(dirname(resolvedPath), { recursive: true })
+    this.db = new Database(resolvedPath)
     this.db.exec("PRAGMA journal_mode = WAL;")
     this.db.exec(`
       CREATE TABLE IF NOT EXISTS ticket (

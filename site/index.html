@@ -339,9 +339,9 @@
         <div>
           <p class="eyebrow">Your data</p>
           <h2><a class="header" href="#data">Local, shared, and upgrade-safe.</a></h2>
-          <p>The default store lives outside the repository at:</p>
-          <pre class="path"><code>~/.config/mistral-vibe/mistral-vibe-ticketing/ticket.db</code></pre>
-          <p>Set <code>TICKET_DB_HOME</code> to use a different directory. The database is private to the current user and shared by all sessions and repositories for that user.</p>
+          <p>Inside Vibe, the shared store lives in Vibe’s per-plugin data directory:</p>
+          <pre class="path"><code>~/.vibe/plugin-data/ticketing/ticket.db</code></pre>
+          <p>The MCP server and todo hook share this location. On first use, an existing database at the former <code>~/.config/mistral-vibe/mistral-vibe-ticketing/ticket.db</code> path is copied here and left untouched as a backup. Direct non-Vibe runs can set <code>TICKET_DB_HOME</code>.</p>
         </div>
         <div class="data-details">
           <article>
