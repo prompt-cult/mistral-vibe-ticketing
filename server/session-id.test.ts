@@ -8,6 +8,7 @@ import { join } from "node:path"
 import {
   executeWriteMarker,
   executeFindMarker,
+  vibeHome,
   parseEnvelope,
   jtdValidateWriteMarker,
   jtdValidateFindMarker,
@@ -63,6 +64,27 @@ function envelope(content: string) {
 }
 
 // ─── write_marker: pure mint, deterministic inputs ──────────────────────────
+
+test("vibeHome derives the isolated Vibe root from hash-scoped or plain PLUGIN_DATA", () => {
+  const previousTestHome = process.env.TICKET_TEST_VIBE_HOME
+  const previousVibeHome = process.env.VIBE_HOME
+  const previousPluginData = process.env.PLUGIN_DATA
+  try {
+    delete process.env.TICKET_TEST_VIBE_HOME
+    delete process.env.VIBE_HOME
+    process.env.PLUGIN_DATA = "/isolated/vibe/plugin-data/abc123/ticketing"
+    expect(vibeHome()).toBe("/isolated/vibe")
+    process.env.PLUGIN_DATA = "/isolated/vibe/plugin-data/ticketing"
+    expect(vibeHome()).toBe("/isolated/vibe")
+  } finally {
+    if (previousTestHome === undefined) delete process.env.TICKET_TEST_VIBE_HOME
+    else process.env.TICKET_TEST_VIBE_HOME = previousTestHome
+    if (previousVibeHome === undefined) delete process.env.VIBE_HOME
+    else process.env.VIBE_HOME = previousVibeHome
+    if (previousPluginData === undefined) delete process.env.PLUGIN_DATA
+    else process.env.PLUGIN_DATA = previousPluginData
+  }
+})
 
 test("write_marker mints uuid + ts and returns the exact command line containing both", async () => {
   const r = JSON.parse((await executeWriteMarker({}, {})).content)

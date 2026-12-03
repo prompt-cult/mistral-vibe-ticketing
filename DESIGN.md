@@ -75,7 +75,10 @@ its comments. Default listings hide soft-deleted rows, and
 
 `rollout_id` is the session id. Vibe passes its session id to hooks, but the MCP
 server does not receive that id automatically. Agents can discover it with
-`session_id_write_marker` followed by `session_id_find_marker`.
+`session_id_write_marker` followed by `session_id_find_marker`. The probe resolves
+the Vibe home from `VIBE_HOME` when present, otherwise from the root of the
+injected `PLUGIN_DATA` path, so isolated Vibe homes never fall back to the real
+user log tree.
 
 The todo mirror reads the hook's `session_id` and updates only tickets owned by
 that id. It parses todo content beginning with `N:`, `N.`, or a similar numbered
