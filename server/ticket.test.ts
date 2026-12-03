@@ -6,6 +6,7 @@ import { test, expect, beforeAll } from "bun:test"
 import { Database } from "bun:sqlite"
 import { mkdirSync, mkdtempSync } from "node:fs"
 import { join } from "node:path"
+import plugin from "../plugin.json" with { type: "json" }
 import {
   executeAdd,
   executeGet,
@@ -217,6 +218,7 @@ test("help states the whole contract: tools, doctrine, envelope; no action strin
   expect(content).toContain("NAME the session id the delegatee must use")
   expect(content).toContain("Too simple to get wrong")
   expect(content).toContain("corrected_call")
+  expect(content).toContain(`Version: ${plugin.version}`)
   expect(content).toContain("IMMUTABLE body")
   expect(content).toContain("one id, no other")
   expect(content).toContain("One-to-one: every top-level todo item IS one ticket")

@@ -5,6 +5,7 @@
 // The ticket body is immutable and comments are append-only. Status and
 // soft-delete metadata are the only mutable fields. rollout_id is the session
 // id. Access is by ticket number.
+import plugin from "../plugin.json" with { type: "json" }
 import { TicketStore, STATUSES, ticketDbPath } from "./ticket-store"
 
 export {
@@ -388,6 +389,7 @@ envelope. The recovery for a lost agent.`
 
 export function helpText(): string {
   return `ticket — the whole contract (one call to recover it)
+Version: ${plugin.version}
 
 A ticket has an IMMUTABLE body and an APPEND-ONLY comment stream. Status and
 soft-delete metadata are the only mutable fields. One tool per action — there
