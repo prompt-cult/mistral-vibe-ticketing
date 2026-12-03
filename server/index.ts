@@ -1,8 +1,8 @@
 // index.ts — MCP stdio entry for the ticketing plugin (Vibe).
 // JSON-RPC 2.0 over stdin/stdout: initialize, tools/list, tools/call.
-// The seven tools surface with their JSON Schemas; calls are routed to the
-// execute* handlers in ticket.ts. context.sessionID comes from
-// TICKET_SESSION_ID if the harness injects one, else null.
+// Tool handlers receive context.sessionID from TICKET_SESSION_ID when the
+// harness injects one, else null.
+import plugin from "../plugin.json" with { type: "json" }
 import {
   executeAdd, executeGet, executeList, executeComment,
   executeStatus, executeDelete, executeRules, executeHelp,
@@ -76,7 +76,7 @@ async function main() {
       result = {
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
-        serverInfo: { name: "ticketing", version: "1.1.0" },
+        serverInfo: { name: "ticketing", version: plugin.version },
       }
     } else if (msg.method === "notifications/initialized" || msg.method?.startsWith("notifications/")) {
       continue

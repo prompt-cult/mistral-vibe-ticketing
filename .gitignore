@@ -1,4 +1,7 @@
 .env
 .tmp/
-
 .vibe/
+.DS_Store
+*.db
+*.db-shm
+*.db-wal

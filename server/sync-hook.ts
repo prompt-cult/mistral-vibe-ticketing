@@ -2,8 +2,8 @@
 // on stdin, which carries `cwd` (the session folder) and the tool call. On a
 // todo write it flushes "N: …" item statuses onto ticket N via
 // TicketStore.syncStatuses, scoped to the flushing session (rollout_id =
-// session folder stem). Fail-open always: the ticket store must never break
-// the todo list's flush.
+// hook-reported session id, with the session folder stem as a fallback).
+// Fail-open always: the ticket store must never break the todo list's flush.
 import { TicketStore, ticketDbPath } from "./ticket-store"
 
 interface HookIn {

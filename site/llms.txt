@@ -1,0 +1,19 @@
+# mistral-vibe-ticketing
+
+> Persistent tickets for Mistral Vibe agents: one shared SQLite database gives every session a resumable record with immutable ticket bodies, append-only comments, explicit statuses, soft delete, todo mirroring, and a session-id probe.
+
+## Primary surface
+
+- [Landing page]( https://prompt-cult.github.io/mistral-vibe-ticketing/ )
+- [Repository]( https://github.com/prompt-cult/mistral-vibe-ticketing )
+- [README and install commands]( https://github.com/prompt-cult/mistral-vibe-ticketing/blob/main/README.md )
+- [Design and data model]( https://github.com/prompt-cult/mistral-vibe-ticketing/blob/main/DESIGN.md )
+
+## Agent surface
+
+- [Ticketing skill for agents]( https://github.com/prompt-cult/mistral-vibe-ticketing/blob/main/skills/ticketing/SKILL.md )
+
+## Project links
+
+- [Issues]( https://github.com/prompt-cult/mistral-vibe-ticketing/issues )
+- [Releases]( https://github.com/prompt-cult/mistral-vibe-ticketing/releases )

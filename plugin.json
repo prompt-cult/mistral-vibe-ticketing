@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ticketing",
-  "version": "1.2.0",
-  "description": "Ticketing: immutable tickets with append-only comment streams; status is the only mutation; tickets survive across sessions and repos. Port of opencode-ticketing v2.2.1.",
+  "version": "1.3.0",
+  "description": "Persistent tickets for Vibe agents: immutable bodies, append-only comments, status tracking, soft delete, and a shared SQLite store across sessions and repositories.",
   "author": {
     "name": "Prompt Cult",
     "url": "https://github.com/prompt-cult"
@@ -10,7 +10,7 @@
   "homepage": "https://github.com/prompt-cult/mistral-vibe-ticketing",
   "repository": "https://github.com/prompt-cult/mistral-vibe-ticketing",
   "license": "MIT",
-  "keywords": ["ticketing", "todos", "delegation"],
+  "keywords": ["ticketing", "todos", "delegation", "sqlite", "mcp", "mistral-vibe"],
   "extensions": {
     "ai.mistral.vibe": {
       "schemaVersion": 1,

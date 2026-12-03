@@ -1,11 +1,8 @@
-// session-id.ts — session-id probe tools (issue #1): two steps, stateless.
-// Step 1 session_id_write_marker mints (or accepts) a uuid + ISO ts and
-// returns the exact bash line the caller must echo so the marker lands in
-// its own session journal. Step 2 session_id_find_marker greps the Vibe
-// session logs for that uuid and reports which rollout it belongs to.
-// Read-only on the logs tree; reads nothing but logs; writes nothing.
-// Every failure returns the {code, message, corrected_call} envelope, the
-// same contract as ticket.ts.
+// session-id.ts — two-step session-id probe tools. write_marker mints or
+// accepts a uuid and timestamp, then returns the command that writes the marker
+// into the current session journal. find_marker searches Vibe's local session
+// logs and reports the matching session. The probe never writes to the logs.
+// Every failure returns the {code, message, corrected_call} envelope.
 import { readdir, stat, readFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
@@ -140,17 +137,18 @@ messages.jsonl_do_not_use_legacy only. Read-only. Returns
 // ─── Step 1: write_marker ───────────────────────────────────────────────────
 
 export async function executeWriteMarker(args: any, context: any): Promise<{ content: string }> {
+  const input = args !== null && typeof args === "object" && !Array.isArray(args) ? args : {}
   const corrected: Record<string, unknown> = {}
-  if (args.uuid !== undefined) corrected.uuid = args.uuid
-  if (args.ts !== undefined) corrected.ts = args.ts
-  const jtd = jtdValidateWriteMarker(args)
+  if (typeof input.uuid === "string" && UUID_RE.test(input.uuid)) corrected.uuid = input.uuid
+  if (typeof input.ts === "string" && ISO_TS_RE.test(input.ts)) corrected.ts = input.ts
+  const jtd = jtdValidateWriteMarker(input)
   if (jtd.length) return jtdFail("WRITE_MARKER", jtd, corrected)
-  if (args.uuid !== undefined && !UUID_RE.test(args.uuid))
+  if (input.uuid !== undefined && !UUID_RE.test(input.uuid))
     return fail("E_WRITE_MARKER_BAD_UUID", "session_id_write_marker: 'uuid' must be a uuid", corrected)
-  if (args.ts !== undefined && !ISO_TS_RE.test(args.ts))
+  if (input.ts !== undefined && !ISO_TS_RE.test(input.ts))
     return fail("E_WRITE_MARKER_BAD_TS", "session_id_write_marker: 'ts' must be an ISO 8601 UTC timestamp", corrected)
-  const uuid = args.uuid ?? crypto.randomUUID()
-  const ts = args.ts ?? new Date().toISOString()
+  const uuid = input.uuid ?? crypto.randomUUID()
+  const ts = input.ts ?? new Date().toISOString()
   return ok({
     uuid,
     ts,
@@ -217,22 +215,26 @@ async function fileHasUuid(path: string, uuid: string): Promise<boolean> {
 async function parseSessionId(sessionDir: string): Promise<string | null> {
   try {
     const meta = JSON.parse(await readFile(join(sessionDir, "meta.json"), "utf8"))
-    if (typeof meta?.id === "string" && meta.id) return meta.id
-    if (typeof meta?.sessionId === "string" && meta.sessionId) return meta.sessionId
+    for (const key of ["session_id", "id", "sessionId"]) {
+      if (typeof meta?.[key] === "string" && meta[key]) return meta[key]
+    }
   } catch {}
   return null
 }
 
 export async function executeFindMarker(args: any, context: any): Promise<{ content: string }> {
+  const input = args !== null && typeof args === "object" && !Array.isArray(args) ? args : {}
   const corrected: Record<string, unknown> = {
-    uuid: args.uuid ?? "<fill: the uuid from session_id_write_marker>",
+    uuid: typeof input.uuid === "string" && UUID_RE.test(input.uuid)
+      ? input.uuid
+      : "<fill: a valid uuid from session_id_write_marker>",
   }
-  if (args.ts !== undefined) corrected.ts = args.ts
-  const jtd = jtdValidateFindMarker(args)
+  if (typeof input.ts === "string" && ISO_TS_RE.test(input.ts)) corrected.ts = input.ts
+  const jtd = jtdValidateFindMarker(input)
   if (jtd.length) return jtdFail("FIND_MARKER", jtd, corrected)
-  if (!args.uuid)
+  if (!input.uuid)
     return fail("E_FIND_MARKER_MISSING_UUID", "session_id_find_marker requires 'uuid'", corrected)
-  if (!UUID_RE.test(args.uuid))
+  if (!UUID_RE.test(input.uuid))
     return fail("E_FIND_MARKER_BAD_UUID", "session_id_find_marker: 'uuid' must be a uuid", corrected)
 
   const root = sessionRoot()
@@ -258,21 +260,21 @@ export async function executeFindMarker(args: any, context: any): Promise<{ cont
 
   for (const { dir } of dirs) {
     for (const { path } of await unifiedCandidates(dir)) {
-      if (!(await fileHasUuid(path, args.uuid))) continue
+      if (!(await fileHasUuid(path, input.uuid))) continue
       const sessionId = (await parseSessionId(dir)) ?? dir.split("/").pop() ?? dir
       return ok({
         matched_path: path,
         session_dir: dir,
         session_id: sessionId,
         suggested_rollout_id: sessionId,
-        ...(args.ts !== undefined ? { ts: args.ts } : {}),
+        ...(input.ts !== undefined ? { ts: input.ts } : {}),
       })
     }
   }
 
   // Legacy fallback: ONLY files named messages.jsonl_do_not_use_legacy.
   for (const { path } of await legacyCandidates(root)) {
-    if (!(await fileHasUuid(path, args.uuid))) continue
+    if (!(await fileHasUuid(path, input.uuid))) continue
     const dir = path.split("/").slice(0, -1).join("/")
     const sessionId = dir.split("/").pop() ?? dir
     return ok({
@@ -281,9 +283,9 @@ export async function executeFindMarker(args: any, context: any): Promise<{ cont
       session_id: sessionId,
       suggested_rollout_id: sessionId,
       legacy: true,
-      ...(args.ts !== undefined ? { ts: args.ts } : {}),
+      ...(input.ts !== undefined ? { ts: input.ts } : {}),
     })
   }
 
-  return fail("E_FIND_MARKER_NO_MATCH", `no session journal under ${root} contains the marker uuid ${args.uuid} — run the echo command from session_id_write_marker first`, corrected)
+  return fail("E_FIND_MARKER_NO_MATCH", `no session journal under ${root} contains the marker uuid ${input.uuid} — run the echo command from session_id_write_marker first`, corrected)
 }

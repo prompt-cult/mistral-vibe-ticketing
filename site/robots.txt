@@ -1,0 +1,9 @@
+# robots.txt for the published static site (https://prompt-cult.github.io/mistral-vibe-ticketing/).
+# The Pages workflow uploads site/ directly, so this file is published at the
+# site root without a build step.
+
+# Everything the site serves is public documentation; crawlers are welcome.
+User-agent: *
+Allow: /
+
+Sitemap: https://prompt-cult.github.io/mistral-vibe-ticketing/sitemap.xml
