@@ -39,7 +39,7 @@ jobs:
         # (gitignored scratch); a fresh checkout does not have it.
         run: mkdir -p .tmp && bun test server/
 
-      - name: Smoke-test installer
+      - name: Smoke-test global installer
         run: |
           HOME="$PWD/.tmp/install-home" ./install.sh
           test -f "$HOME/.vibe/plugins/ticketing/plugin.json"
@@ -48,9 +48,12 @@ jobs:
           test ! -e "$HOME/.vibe/plugins/ticketing/.tmp"
           diff -r server "$HOME/.vibe/plugins/ticketing/server"
           diff -r skills "$HOME/.vibe/plugins/ticketing/skills"
+
+      - name: Smoke-test project installer
+        run: |
           PROJECT="$PWD/.tmp/install-project"
           mkdir -p "$PROJECT"
-          (cd "$PROJECT" && "$GITHUB_WORKSPACE/install.sh" --project)
+          (cd "$PROJECT" && sh "$GITHUB_WORKSPACE/install.sh" --project)
           test -f "$PROJECT/.vibe/plugins/ticketing/plugin.json"
           test ! -e "$PROJECT/.vibe/plugins/ticketing/.git"
           diff -r server "$PROJECT/.vibe/plugins/ticketing/server"
