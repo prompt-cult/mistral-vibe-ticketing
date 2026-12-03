@@ -41,7 +41,8 @@ jobs:
 
       - name: Smoke-test global installer
         run: |
-          HOME="$PWD/.tmp/install-home" ./install.sh
+          export HOME="$PWD/.tmp/install-home"
+          ./install.sh
           test -f "$HOME/.vibe/plugins/ticketing/plugin.json"
           test -f "$HOME/.vibe/plugins/ticketing/LICENSE"
           test ! -e "$HOME/.vibe/plugins/ticketing/.git"
