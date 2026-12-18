@@ -97,6 +97,23 @@ One-to-one: every top-level todo item IS one ticket, and every ticket is one top
 4. The orchestrator reviews the diff, runs the tests, and handles commits and
    releases.
 
+### Agent pipelining (advanced, advisory)
+
+Subagents hold their own `compact_context` tool: a child can compact its own
+history when its turn ends. There is no parent-side tool to compact a child,
+and no cross-agent compaction — the orchestrator can only ask.
+
+Optional strategy for a large, subject-adjacent ticket: instead of spawning a
+fresh agent, send an idle subagent whose context is *close* to the work a
+self-compact request with a short preservation brief (what the summary must
+keep: design decisions, terminology, pinned surprises, staging state). It
+compacts when its turn ends, its context shrinks, the orchestrator's is
+untouched; then hand it the next ticket number as usual. This warms the
+context and can improve accuracy where the blast radius justifies it, at the
+cost of orchestrator-side cache misses. For a smallish, tightly specifiable
+ticket, a fresh agent with a direct briefing is usually cheaper than priming.
+This is a trade-off, never a requirement.
+
 ## Never
 
 - Do not read or modify the SQLite file directly; use the tools.
