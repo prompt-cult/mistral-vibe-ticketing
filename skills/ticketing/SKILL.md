@@ -99,20 +99,17 @@ One-to-one: every top-level todo item IS one ticket, and every ticket is one top
 
 ### Agent pipelining (advanced, advisory)
 
-Subagents hold their own `compact_context` tool: a child can compact its own
-history when its turn ends. There is no parent-side tool to compact a child,
-and no cross-agent compaction — the orchestrator can only ask.
+Subagents hold their own `compact_context`; a child compacts itself at the end
+of its turn when asked. There is no parent-side compaction — the orchestrator
+can only request it.
 
-Optional strategy for a large, subject-adjacent ticket: instead of spawning a
-fresh agent, send an idle subagent whose context is *close* to the work a
-self-compact request with a short preservation brief (what the summary must
-keep: design decisions, terminology, pinned surprises, staging state). It
-compacts when its turn ends, its context shrinks, the orchestrator's is
-untouched; then hand it the next ticket number as usual. This warms the
-context and can improve accuracy where the blast radius justifies it, at the
-cost of orchestrator-side cache misses. For a smallish, tightly specifiable
-ticket, a fresh agent with a direct briefing is usually cheaper than priming.
-This is a trade-off, never a requirement.
+Optional pattern for a complex, subject-adjacent ticket: send an idle
+subagent whose context is close to the work a self-compact request with a
+short preservation brief (design decisions, terminology, pinned surprises,
+staging state), then hand it the next ticket number. A complex ticket gets
+context priming this way; a point task gets nothing from it. The token costs
+do not resolve to a tidy trade-off — treat it as a judgement call, never a
+requirement.
 
 ## Never
 
