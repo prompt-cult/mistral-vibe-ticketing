@@ -41,6 +41,11 @@ export interface SetStatusInput {
   last_actor?: string | null
 }
 
+export interface AdoptInput {
+  from_session_id: string
+  to_session_id: string
+}
+
 export interface DeleteInput {
   rollout_id: string
   last_actor?: string | null
@@ -199,6 +204,21 @@ export class TicketStore {
       `UPDATE ticket SET status = ?, last_actor = ?, updated_at = ? WHERE id = ?`,
       [input.status, input.last_actor ?? current.last_actor, this.now(), id],
     )
+    return this.get(id)
+  }
+
+  adopt(id: number, input: AdoptInput): TicketRow | undefined {
+    if (!input.from_session_id) throw new Error("adopt requires 'from_session_id' (the current owner session id)")
+    if (!input.to_session_id) throw new Error("adopt requires 'to_session_id' (the new owner session id)")
+    const result = this.db.run(
+      "UPDATE ticket SET rollout_id = ? WHERE id = ? AND rollout_id = ?",
+      [input.to_session_id, id, input.from_session_id],
+    )
+    if (result.changes === 0) {
+      const current = this.get(id)
+      if (!current) return undefined
+      throw new Error(`adopt refused: ticket ${id} is no longer owned by from_session_id`)
+    }
     return this.get(id)
   }
 

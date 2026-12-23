@@ -34,7 +34,7 @@ test("MCP initialize reports the manifest version", async () => {
   expect(response.result.serverInfo).toEqual({ name: "ticketing", version: plugin.version })
 })
 
-test("MCP tools/list exposes all ten tools and ticket_help runs over stdio", async () => {
+test("MCP tools/list exposes all eleven tools and ticket_help runs over stdio", async () => {
   const responses = await rpc([
     { jsonrpc: "2.0", id: 1, method: "tools/list" },
     { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "ticket_help", arguments: {} } },
@@ -45,6 +45,7 @@ test("MCP tools/list exposes all ten tools and ticket_help runs over stdio", asy
     "ticket_list",
     "ticket_comment",
     "ticket_status",
+    "ticket_adopt",
     "ticket_delete",
     "ticket_rules",
     "ticket_help",
@@ -53,4 +54,22 @@ test("MCP tools/list exposes all ten tools and ticket_help runs over stdio", asy
   ])
   expect(responses[1].result.content[0].text).toContain("ticket_delete")
   expect(responses[1].result.content[0].text).toContain("One-to-one:")
+})
+
+test("MCP ticket_adopt atomically transfers ownership and refuses a stale owner", async () => {
+  const responses = await rpc([
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ticket_add", arguments: { rollout_id: "ses_before", todo: "adoption test", md_content: "keep body" } } },
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "ticket_adopt", arguments: { id: 1, from_session_id: "ses_before", to_session_id: "ses_after" } } },
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "ticket_adopt", arguments: { id: 1, from_session_id: "ses_before", to_session_id: "ses_wrong" } } },
+    { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "ticket_get", arguments: { id: 1 } } },
+  ])
+  const added = JSON.parse(responses[0].result.content[0].text)
+  const adopted = JSON.parse(responses[1].result.content[0].text)
+  const refused = JSON.parse(responses[2].result.content[0].text)
+  const after = JSON.parse(responses[3].result.content[0].text)
+  expect(adopted.rollout_id).toBe("ses_after")
+  expect(refused.code).toBe("E_ADOPT_REFUSED")
+  expect(after.rollout_id).toBe("ses_after")
+  expect(after.md_content).toBe("keep body")
+  expect(after.id).toBe(added.id)
 })

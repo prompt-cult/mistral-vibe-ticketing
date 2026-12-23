@@ -2,15 +2,15 @@
 // action, per-tool required schemas, and the {code, message, corrected_call}
 // envelope on validation and handler failures.
 //
-// The ticket body is immutable and comments are append-only. Status and
-// soft-delete metadata are the only mutable fields. rollout_id is the session
-// id. Access is by ticket number.
+// The ticket body is immutable and comments are append-only. Status,
+// soft-delete metadata, and rollout_id change only through guarded operations.
+// rollout_id is the session id. Access is by ticket number.
 import plugin from "../plugin.json" with { type: "json" }
 import { TicketStore, STATUSES, ticketDbPath } from "./ticket-store"
 
 export {
   TicketStore, STATUSES, ticketDbPath, legacyTicketDbPath, migrateLegacyDatabase,
-  type TicketRow, type TicketComment, type AddInput, type SetStatusInput, type DeleteInput, type ListFilter,
+  type TicketRow, type TicketComment, type AddInput, type SetStatusInput, type AdoptInput, type DeleteInput, type ListFilter,
 } from "./ticket-store"
 
 const STATUS_ENUM = [...STATUSES]
@@ -209,6 +209,29 @@ export function jtdValidateStatus(instance: any) {
   return e
 }
 
+export function jtdValidateAdopt(instance: any) {
+  const e: any[] = []
+  if (instance === null || typeof instance !== "object" || Array.isArray(instance)) {
+    e.push({ instancePath: "", schemaPath: "/properties" })
+  } else {
+    for (const key of ["id", "from_session_id", "to_session_id"]) {
+      if (!(key in instance) || instance[key] === undefined) {
+        e.push({ instancePath: "", schemaPath: `/properties/${key}` })
+      } else if (key === "id") {
+        if (typeof instance[key] !== "number" || !Number.isInteger(instance[key]) || instance[key] < 0 || instance[key] > 4294967295)
+          e.push({ instancePath: "/id", schemaPath: "/properties/id/type" })
+      } else if (typeof instance[key] !== "string") {
+        e.push({ instancePath: `/${key}`, schemaPath: `/properties/${key}/type` })
+      }
+    }
+    for (const key in instance) {
+      if (key !== "id" && key !== "from_session_id" && key !== "to_session_id")
+        e.push({ instancePath: `/${key}`, schemaPath: "" })
+    }
+  }
+  return e
+}
+
 export function jtdValidateDelete(instance: any) {
   const e: any[] = []
   if (instance === null || typeof instance !== "object" || Array.isArray(instance)) {
@@ -333,6 +356,17 @@ export const STATUS_INPUT = {
   required: ["id", "rollout_id", "status"],
 }
 
+export const ADOPT_INPUT = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    id: { type: "number", description: "ticket number" },
+    from_session_id: { type: "string", description: "expected current owner session id" },
+    to_session_id: { type: "string", description: "new owner session id" },
+  },
+  required: ["id", "from_session_id", "to_session_id"],
+}
+
 export const DELETE_INPUT = {
   type: "object",
   additionalProperties: false,
@@ -371,6 +405,10 @@ ticket's OWNING session id. Closing the todo item "N: …" does this
 automatically when the session id matches; this tool covers the rest. To
 supersede: set the status and name the replacement ticket in a comment.`
 
+export const ADOPT_DESC = `Transfer a ticket to a new owner only if from_session_id still matches
+the ticket's current rollout_id. This is an atomic compare-and-swap. A stale
+owner is refused; all other ticket fields and comments are preserved.`
+
 export const DELETE_DESC = `Soft-delete a ticket: sets deleted_at (owner-gated, like
 ticket_status). The row and its comments are never removed. Pass content to
 append a reason comment atomically with the delete. Soft-deleted rows are
@@ -391,8 +429,8 @@ export function helpText(): string {
   return `ticket — the whole contract (one call to recover it)
 Version: ${plugin.version}
 
-A ticket has an IMMUTABLE body and an APPEND-ONLY comment stream. Status and
-soft-delete metadata are the only mutable fields. One tool per action — there
+A ticket has an IMMUTABLE body and an APPEND-ONLY comment stream. Status,
+soft-delete metadata, and ownership change only through guarded operations. One tool per action — there
 is no action string to spell wrongly; each tool's schema declares its required
 params:
 
@@ -412,6 +450,9 @@ params:
   in_progress|completed|cancelled|superseded> -> change status. Owner-gated.
   The todo mirror sets ticket N's status automatically whenever the todo item
   "N: …" changes and the session id matches.
+- ticket_adopt id=N from_session_id=<current owner> to_session_id=<new owner>
+  -> atomically transfers ownership only while the expected owner matches.
+  Stale owners are refused; ticket content and comments are preserved.
 - ticket_delete id=N rollout_id=<OWNER session id> [content=reason] ->
   soft-delete: sets deleted_at; the row and its comments are never removed.
   Owner-gated. Soft-deleted rows are hidden from ticket_list by default;
@@ -620,6 +661,40 @@ export async function executeStatus(args: any, context: any): Promise<{ content:
     if (msg.includes("refused"))
       return fail("E_STATUS_REFUSED", msg + ` — the owner session id is "${row.rollout_id}"`, corrected)
     return fail("E_STATUS_FAILED", msg, corrected)
+  }
+}
+
+export async function executeAdopt(args: any): Promise<{ content: string }> {
+  const input = objectArgs(args)
+  const s = getStore()
+  const jtd = jtdValidateAdopt(input)
+  if (jtd.length) {
+    const row = isUint32(input.id) ? s.get(input.id) : undefined
+    const corrected = {
+      id: row?.id ?? (isUint32(input.id) ? input.id : "<fill: ticket number>"),
+      from_session_id: row?.rollout_id ?? (nonEmptyString(input.from_session_id) ? input.from_session_id : "<the ticket's current owner session id>"),
+      to_session_id: nonEmptyString(input.to_session_id) ? input.to_session_id : "<fill: new owner session id>",
+    }
+    return jtdFail("ADOPT", jtd, corrected)
+  }
+  if (!input.from_session_id || !input.to_session_id) {
+    const row = s.get(input.id)
+    return fail("E_ADOPT_MISSING_SESSION_ID", "ticket_adopt requires non-empty from_session_id and to_session_id", {
+      id: input.id,
+      from_session_id: row?.rollout_id ?? (input.from_session_id || "<the ticket's current owner session id>"),
+      to_session_id: input.to_session_id || "<fill: new owner session id>",
+    })
+  }
+  try {
+    const updated = s.adopt(input.id, { from_session_id: input.from_session_id, to_session_id: input.to_session_id })
+    if (!updated) return fail("E_NO_TICKET", `no ticket with number ${input.id}`, { id: input.id })
+    return ok(updated)
+  } catch (e) {
+    return fail("E_ADOPT_REFUSED", (e as Error).message, {
+      id: input.id,
+      from_session_id: s.get(input.id)?.rollout_id ?? input.from_session_id,
+      to_session_id: input.to_session_id,
+    })
   }
 }
 

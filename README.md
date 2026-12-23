@@ -100,7 +100,7 @@ the group returned by tool discovery.
 
 ## Tools
 
-The plugin exposes ten MCP tools:
+The plugin exposes eleven MCP tools:
 
 | Tool | Purpose |
 | --- | --- |
@@ -109,6 +109,7 @@ The plugin exposes ten MCP tools:
 | `ticket_list` | List one session's tickets or all tickets, with status and deletion filters. |
 | `ticket_comment` | Append a short note of up to 1,000 characters; the author session is recorded when available. |
 | `ticket_status` | Change a ticket's status using the owner's `rollout_id`. |
+| `ticket_adopt` | Transfer ownership only when `from_session_id` matches the current `rollout_id`. |
 | `ticket_delete` | Soft-delete a ticket using the owner's `rollout_id`, optionally appending a reason. |
 | `ticket_rules` | Read the delegation rules for subagents. |
 | `ticket_help` | Load the complete ticket contract and recovery guidance. |
@@ -152,8 +153,9 @@ column. Existing rows remain active and keep their comments.
 
 Ticket lifecycle rules:
 
-- The body is written once. After creation, only `status`, `last_actor`,
-  `updated_at`, and `deleted_at` can change.
+- The body is written once. After creation, `rollout_id` can change only through
+  `ticket_adopt` when the expected current owner matches. Status and deletion
+  metadata change only through their guarded operations.
 - Comments are append-only.
 - `ticket_delete` sets `deleted_at`; it never removes the ticket or its comments.
 - Default listings hide soft-deleted tickets. Pass `include_deleted=true` to

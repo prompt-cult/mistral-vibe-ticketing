@@ -41,8 +41,8 @@ SQLite `VACUUM INTO`; the source remains untouched. Direct non-Vibe runs honor
 
 The database contains:
 
-- `ticket`: immutable identity and body fields plus mutable `status`,
-  `last_actor`, `updated_at`, and `deleted_at` fields.
+- `ticket`: immutable identity and body fields plus guarded mutable `rollout_id`,
+  `status`, `last_actor`, `updated_at`, and `deleted_at` fields.
 - `ticket_comment`: append-only comments with a ticket id, timestamp, content,
   and optional author session id.
 
@@ -69,7 +69,9 @@ JSON Schema and the runtime RFC 8927 validator. Failures return:
 
 Ticket bodies are immutable. Comments are append-only and limited to 1000
 characters. Status changes and soft deletion require the ticket owner's
-`rollout_id`. Soft deletion sets `deleted_at`; it never removes the ticket or
+`rollout_id`. Ownership transfers use a conditional update that changes
+`rollout_id` only when it matches `from_session_id`; stale transfers do not
+change the row. Soft deletion sets `deleted_at`; it never removes the ticket or
 its comments. Default listings hide soft-deleted rows, and
 `include_deleted=true` reveals them for audit.
 
