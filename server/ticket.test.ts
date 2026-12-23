@@ -54,14 +54,14 @@ function envelope(content: string) {
 }
 
 async function add(todo: string, rollout_id: string, md_content?: string) {
-  const res = await executeAdd({ todo, rollout_id, md_content }, { sessionID: rollout_id })
+  const res = await executeAdd({ todo, rollout_id, md_content: md_content ?? "test specification" }, { sessionID: rollout_id })
   return JSON.parse(res.content)
 }
 
 // ─── The schemas make misuse unrepresentable ────────────────────────────────
 
 test("each tool's schema declares its required params and rejects junk keys", () => {
-  expect(ADD_INPUT.required).toEqual(["rollout_id", "todo"])
+  expect(ADD_INPUT.required).toEqual(["rollout_id", "todo", "md_content"])
   expect(ADD_INPUT.additionalProperties).toBe(false)
   expect(GET_INPUT.required).toEqual(["id"])
   expect(GET_INPUT.additionalProperties).toBe(false)
@@ -112,10 +112,10 @@ test("the non-owner refusal envelope self-heals the same way: corrected_call nam
 test("every validation failure returns {code, message, corrected_call}; each missing param has its stable code", async () => {
   const created = await add("envelope test", "ses_ownerZ")
 
-  const addNoTodo = envelope((await executeAdd({ rollout_id: "ses_x" }, {})).content)
+  const addNoTodo = envelope((await executeAdd({ rollout_id: "ses_x", md_content: "body" }, {})).content)
   expect(addNoTodo.code).toBe("E_ADD_MISSING_TODO")
   expect(addNoTodo.corrected_call.todo).toContain("<fill:")
-  const addNoOwner = envelope((await executeAdd({ todo: "x" }, {})).content)
+  const addNoOwner = envelope((await executeAdd({ todo: "x", md_content: "body" }, {})).content)
   expect(addNoOwner.code).toBe("E_ADD_MISSING_ROLLOUT_ID")
 
   const getNoId = envelope((await executeGet({}, {})).content)
@@ -244,12 +244,13 @@ test("the rules banner opens with the division of labour, immutability, no-prere
 // ─── The RFC 8927 validators gate every handler ─────────────────────────────
 
 test("the RFC 8927 validators: the legal set is exact — unit level", () => {
-  // add: rollout_id+todo required, md_content optional, junk rejected
-  expect(jtdValidateAdd({ rollout_id: "s", todo: "t" })).toEqual([])
+  // add: all three fields required, null is rejected, junk rejected
+  expect(jtdValidateAdd({ rollout_id: "s", todo: "t" })).toEqual([{ instancePath: "", schemaPath: "/properties/md_content" }])
   expect(jtdValidateAdd({ rollout_id: "s", todo: "t", md_content: "m" })).toEqual([])
-  expect(jtdValidateAdd({ rollout_id: "s", todo: "t", junk: 1 })).toEqual([{ instancePath: "/junk", schemaPath: "" }])
-  expect(jtdValidateAdd({ rollout_id: "s" })).toEqual([{ instancePath: "", schemaPath: "/properties/todo" }])
-  expect(jtdValidateAdd({ rollout_id: 7, todo: "t" })).toEqual([{ instancePath: "/rollout_id", schemaPath: "/properties/rollout_id/type" }])
+  expect(jtdValidateAdd({ rollout_id: "s", todo: "t", md_content: null })).toEqual([{ instancePath: "/md_content", schemaPath: "/properties/md_content/type" }])
+  expect(jtdValidateAdd({ rollout_id: "s", todo: "t", md_content: "m", junk: 1 })).toEqual([{ instancePath: "/junk", schemaPath: "" }])
+  expect(jtdValidateAdd({ rollout_id: "s", md_content: "m" })).toEqual([{ instancePath: "", schemaPath: "/properties/todo" }])
+  expect(jtdValidateAdd({ rollout_id: 7, todo: "t", md_content: "m" })).toEqual([{ instancePath: "/rollout_id", schemaPath: "/properties/rollout_id/type" }])
   expect(jtdValidateAdd(null)).toEqual([{ instancePath: "", schemaPath: "/properties" }])
   // get: id required, uint32
   expect(jtdValidateGet({ id: 5 })).toEqual([])
@@ -275,8 +276,8 @@ test("the RFC 8927 validators: the legal set is exact — unit level", () => {
   // none: rules/help take no params at all
   expect(jtdValidateNone({})).toEqual([])
   expect(jtdValidateNone({ junk: 1 })).toEqual([{ instancePath: "/junk", schemaPath: "" }])
-  // an explicitly-undefined key is ABSENT in JSON semantics — never a type error
-  expect(jtdValidateAdd({ rollout_id: "s", todo: "t", md_content: undefined })).toEqual([])
+  // an explicitly-undefined required key is absent in JSON semantics
+  expect(jtdValidateAdd({ rollout_id: "s", todo: "t", md_content: undefined })).toEqual([{ instancePath: "", schemaPath: "/properties/md_content" }])
   expect(jtdValidateStatus({ id: undefined, rollout_id: "s", status: "pending" })[0].schemaPath).toBe("/properties/id")
 })
 
@@ -287,7 +288,7 @@ test("the RFC 8927 sets and the harness-facing JSON Schema declare the same lega
   expect(Object.keys(STATUS_JTD.properties).sort()).toEqual(STATUS_INPUT.required.slice().sort())
   expect(Object.keys(DELETE_JTD.properties).sort()).toEqual(DELETE_INPUT.required.slice().sort())
   expect(Object.keys(DELETE_JTD.optionalProperties!).sort()).toEqual(["content"])
-  expect(Object.keys(ADD_JTD.optionalProperties!).sort()).toEqual(["md_content"])
+  expect(Object.keys(ADD_JTD.properties).sort()).toEqual(["md_content", "rollout_id", "todo"])
   expect(Object.keys(LIST_JTD.optionalProperties!).sort()).toEqual(Object.keys(LIST_INPUT.properties).sort())
   expect(STATUS_JTD.properties.status.enum).toEqual(["pending", "in_progress", "completed", "cancelled", "superseded"])
   expect(COMMENT_INPUT.properties.content.maxLength).toBe(1000)
@@ -296,7 +297,7 @@ test("the RFC 8927 sets and the harness-facing JSON Schema declare the same lega
 test("GREEN TARGET: a junk parameter is rejected before the store — E_ADD_EXTRA_PROPERTY, zero side effects", async () => {
   const before = JSON.parse((await executeList({ all: true }, {})).content).length
   // 'before' is the historic junk param models used to inject
-  const e = envelope((await executeAdd({ rollout_id: "ses_junk", todo: "t", before: "2020-01-01" }, {})).content)
+  const e = envelope((await executeAdd({ rollout_id: "ses_junk", todo: "t", md_content: "body", before: "2020-01-01" }, {})).content)
   expect(e.code).toBe("E_ADD_EXTRA_PROPERTY")
   expect(e.message).toContain("'before' is not a legal parameter")
   const after = JSON.parse((await executeList({ all: true }, {})).content).length

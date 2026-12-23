@@ -17,7 +17,7 @@ export interface TicketRow {
   status: TicketStatus
   rollout_id: string
   last_actor: string | null
-  md_content: string | null
+  md_content: string
   deleted_at: string | null
 }
 
@@ -32,7 +32,7 @@ export interface TicketComment {
 export interface AddInput {
   rollout_id: string
   todo: string
-  md_content?: string
+  md_content: string
 }
 
 export interface SetStatusInput {
@@ -116,7 +116,7 @@ export class TicketStore {
         status TEXT NOT NULL DEFAULT 'pending',
         rollout_id TEXT NOT NULL,
         last_actor TEXT,
-        md_content TEXT,
+        md_content TEXT NOT NULL,
         deleted_at TEXT
       );
       CREATE TABLE IF NOT EXISTS ticket_comment (
@@ -164,7 +164,7 @@ export class TicketStore {
     this.db.run(
       `INSERT INTO ticket (created_at, updated_at, todo, status, rollout_id, last_actor, md_content)
        VALUES (?, ?, ?, 'pending', ?, NULL, ?)`,
-      [ts, ts, input.todo, input.rollout_id, input.md_content ?? null],
+      [ts, ts, input.todo, input.rollout_id, input.md_content],
     )
     return this.get(Number((this.db.query("SELECT last_insert_rowid() AS id").get() as { id: number }).id))!
   }

@@ -41,7 +41,7 @@ SQLite `VACUUM INTO`; the source remains untouched. Direct non-Vibe runs honor
 
 The database contains:
 
-- `ticket`: immutable identity and body fields plus guarded mutable `rollout_id`,
+- `ticket`: immutable identity and non-null body fields plus guarded mutable `rollout_id`,
   `status`, `last_actor`, `updated_at`, and `deleted_at` fields.
 - `ticket_comment`: append-only comments with a ticket id, timestamp, content,
   and optional author session id.

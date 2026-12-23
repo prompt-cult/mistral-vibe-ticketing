@@ -1,4 +1,5 @@
 import { test, expect, beforeAll } from "bun:test"
+import { Database } from "bun:sqlite"
 import { mkdirSync, mkdtempSync } from "node:fs"
 import { join } from "node:path"
 import plugin from "../plugin.json" with { type: "json" }
@@ -72,4 +73,25 @@ test("MCP ticket_adopt atomically transfers ownership and refuses a stale owner"
   expect(after.rollout_id).toBe("ses_after")
   expect(after.md_content).toBe("keep body")
   expect(after.id).toBe(added.id)
+})
+
+test("MCP ticket_add requires non-null md_content and fresh schema enforces NOT NULL", async () => {
+  const responses = await rpc([
+    { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "ticket_add", arguments: { rollout_id: "ses_spec", todo: "omitted body" } } },
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "ticket_add", arguments: { rollout_id: "ses_spec", todo: "null body", md_content: null } } },
+  ])
+  const addTool = responses[0].result.tools.find((tool: { name: string }) => tool.name === "ticket_add")
+  expect(addTool.inputSchema.required).toContain("md_content")
+  for (const response of responses.slice(1)) {
+    const error = JSON.parse(response.result.content[0].text)
+    expect(error.code).toMatch(/^E_ADD_/)
+  }
+  const db = new Database(join(dbHome, "ticket.db"), { readonly: true })
+  try {
+    const column = db.query("PRAGMA table_info(ticket)").all().find((row: any) => row.name === "md_content") as { notnull: number } | undefined
+    expect(column?.notnull).toBe(1)
+  } finally {
+    db.close()
+  }
 })
