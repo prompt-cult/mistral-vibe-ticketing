@@ -68,8 +68,7 @@ export function parseEnvelope(content: string): { code: string; message: string;
 // stays self-contained. Regenerate with `jtd-codegen --target js <tool>.json`.
 
 export const ADD_JTD = {
-  properties: { rollout_id: { type: "string" }, todo: { type: "string" } },
-  optionalProperties: { md_content: { type: "string" } },
+  properties: { rollout_id: { type: "string" }, todo: { type: "string" }, md_content: { type: "string" } },
 }
 
 export const GET_JTD = { properties: { id: { type: "uint32" } } }
@@ -115,8 +114,9 @@ export function jtdValidateAdd(instance: any) {
     else {
       if (typeof instance["todo"] !== "string") e.push({ instancePath: "/todo", schemaPath: "/properties/todo/type" })
     }
-    if ("md_content" in instance && instance["md_content"] !== undefined) {
-      if (typeof instance["md_content"] !== "string") e.push({ instancePath: "/md_content", schemaPath: "/optionalProperties/md_content/type" })
+    if (!("md_content" in instance) || instance["md_content"] === undefined) e.push({ instancePath: "", schemaPath: "/properties/md_content" })
+    else {
+      if (typeof instance["md_content"] !== "string") e.push({ instancePath: "/md_content", schemaPath: "/properties/md_content/type" })
     }
     for (const k in instance) {
       if (k !== "rollout_id" && k !== "todo" && k !== "md_content") e.push({ instancePath: "/" + k, schemaPath: "" })
@@ -307,7 +307,7 @@ export const ADD_INPUT = {
     todo: { type: "string", description: "one-line summary" },
     md_content: { type: "string", description: "the spec, written ONCE at creation — the immutable body" },
   },
-  required: ["rollout_id", "todo"],
+  required: ["rollout_id", "todo", "md_content"],
 }
 
 export const GET_INPUT = {
@@ -435,7 +435,7 @@ is no action string to spell wrongly; each tool's schema declares its required
 params:
 
 - ticket_add rollout_id=<your session id> todo="one-line summary"
-  [md_content=spec] -> creates the ticket; returns the permanent ticket
+  md_content=spec -> creates the ticket; returns the permanent ticket
   number N. The body (md_content) is written ONCE, here — never after.
 - ticket_get id=N -> the row + its comments (chronological).
 - ticket_list rollout_id=<session id> [status=<status>] [include_deleted=true] -> ONE session's
@@ -545,14 +545,14 @@ export async function executeAdd(args: any, context: any): Promise<{ content: st
     rollout_id: nonEmptyString(input.rollout_id) ? input.rollout_id : "<fill: your session id>",
     todo: nonEmptyString(input.todo) ? input.todo : "<fill: one-line summary>",
   }
-  if (typeof input.md_content === "string") corrected.md_content = input.md_content
+  corrected.md_content = typeof input.md_content === "string" ? input.md_content : "<fill: immutable ticket specification>"
   const jtd = jtdValidateAdd(input)
   if (jtd.length) return jtdFail("ADD", jtd, corrected)
   // JTD passes; empty strings are still missing semantically.
   if (!input.todo) return fail("E_ADD_MISSING_TODO", "ticket_add requires 'todo' (the one-line summary)", corrected)
   if (!input.rollout_id) return fail("E_ADD_MISSING_ROLLOUT_ID", "ticket_add requires 'rollout_id' (your session id)", corrected)
   try {
-    const row = getStore().add({ todo: input.todo, rollout_id: input.rollout_id, md_content: input.md_content ?? null })
+    const row = getStore().add({ todo: input.todo, rollout_id: input.rollout_id, md_content: input.md_content })
     return ok({ rollout_id: row.rollout_id, id: row.id, ticket: row })
   } catch (e) {
     return fail("E_ADD_FAILED", (e as Error).message, corrected)

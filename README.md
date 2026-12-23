@@ -88,7 +88,8 @@ Ask Vibe to create a ticket in plain language:
 
 The agent discovers the plugin through Vibe's normal tool search, uses the
 session-id probe when needed, and creates a numbered ticket with `ticket_add`.
-The ticket number becomes the prefix of a top-level todo item, such as
+The immutable `md_content` specification is required at creation. The ticket
+number becomes the prefix of a top-level todo item, such as
 `12: authentication refactor`.
 
 In a later session, ask the agent to list or read that ticket and continue from
@@ -148,8 +149,7 @@ The database is private to the current user and shared by all of that user's
 sessions and repositories. SQLite write-ahead logging is enabled.
 
 Opening the store creates missing tables and applies idempotent schema upgrades.
-When an older ticket table lacks `deleted_at`, the store adds it as a nullable
-column. Existing rows remain active and keep their comments.
+The fresh ticket schema requires `md_content` to be non-null.
 
 Ticket lifecycle rules:
 
@@ -161,6 +161,12 @@ Ticket lifecycle rules:
 - Default listings hide soft-deleted tickets. Pass `include_deleted=true` to
   `ticket_list` to audit them.
 - There is no hard delete.
+
+To upgrade a database created before `md_content` became required, move the
+existing database aside, install the latest release to create a fresh database,
+then copy only the desired data into the fresh database manually. This is an
+operator-managed move and copy; the plugin does not migrate or preserve old
+rows automatically.
 
 ## Session identity and todo mirroring
 
