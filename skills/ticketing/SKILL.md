@@ -8,7 +8,7 @@ description: Use for multi-step or long-lived engineering work — create a tick
 Plugin and skill version: 1.3.4
 
 A ticket has an immutable body and an append-only comment stream. Status and
-soft-delete metadata are the only mutable fields. The todo list is ephemeral
+soft-delete metadata, and ownership can change only through guarded operations. The todo list is ephemeral
 ordering; inside Vibe the database is one SQLite file in Vibe's per-plugin data
 directory (`~/.vibe/plugin-data/…/ticketing/ticket.db`; Vibe may insert a
 content-hash directory), shared by all sessions for the current user. Direct
